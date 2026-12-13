@@ -13,6 +13,7 @@ import {
   recognizeImageText,
   recognizeVideoText,
 } from '@/services/ocr';
+import type { OcrResult } from '@/services/ocr';
 import { parseDonationText } from '@/services/parser';
 
 const WHATSAPP_STATUSES_SUBPATH =
@@ -160,6 +161,62 @@ async function collectStatusFiles(
   return { files, rootReadable };
 }
 
+async function safeFileSize(uri: string): Promise<number> {
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    if (info.exists && 'size' in info && typeof info.size === 'number') {
+      return info.size;
+    }
+  } catch {
+    // unreadable
+  }
+  return 0;
+}
+
+async function deleteQuietly(uri: string): Promise<void> {
+  try {
+    await FileSystem.deleteAsync(uri, { idempotent: true });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Copies a status out of WhatsApp's folder and verifies bytes actually landed.
+ * expo-file-system can resolve a SAF copy without writing anything (for
+ * example when the document has no display name), which used to leave a
+ * missing/empty file behind — and then OCR would fail with a misleading
+ * "text recognition unavailable" message.
+ */
+async function copyStatusFile(fromUri: string, toPath: string): Promise<boolean> {
+  try {
+    await FileSystem.StorageAccessFramework.copyAsync({
+      from: fromUri,
+      to: toPath,
+    });
+  } catch {
+    // Fall through to the read/write path below.
+  }
+
+  if ((await safeFileSize(toPath)) > 0) {
+    return true;
+  }
+
+  try {
+    const base64 = await FileSystem.readAsStringAsync(fromUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (!base64) return false;
+    await FileSystem.writeAsStringAsync(toPath, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } catch {
+    return false;
+  }
+
+  return (await safeFileSize(toPath)) > 0;
+}
+
 async function ensureMediaDir(): Promise<string> {
   const base = FileSystem.documentDirectory;
   if (!base) {
@@ -262,6 +319,8 @@ export async function scanGrantedDirectory(
   let scannedFiles = 0;
   let newDonations = 0;
   let copyFailures = 0;
+  const ocrErrors: string[] = [];
+  let moduleUnavailable = false;
 
   for (const entryUri of listing.files) {
     const fileName = getFileNameFromUri(entryUri);
@@ -279,75 +338,75 @@ export async function scanGrantedDirectory(
     }
 
     const fileKey = await buildFileKey(fileName, size);
-    const alreadySeen = await isFileSeen(fileKey);
-    if (alreadySeen) continue;
+    if (await isFileSeen(fileKey)) continue;
 
     scannedFiles += 1;
 
-    // Copy immediately into the app's own document directory before WhatsApp's 24h expiry
     const safeFileName = `${Date.now()}_${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const localDest = `${mediaDir}${safeFileName}`;
 
-    try {
-      await FileSystem.StorageAccessFramework.copyAsync({
-        from: entryUri,
-        to: localDest,
-      });
-    } catch {
-      // Some Android builds refuse a direct SAF copy from WhatsApp's media
-      // folder. Reading base64 through the same SAF grant still works.
-      try {
-        const base64 = await FileSystem.readAsStringAsync(entryUri, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-        await FileSystem.writeAsStringAsync(localDest, base64, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-      } catch {
-        copyFailures += 1;
-        continue;
+    // Read images straight from the granted SAF URI first. This does not
+    // depend on the copy succeeding, so a flyer is never lost to a storage
+    // quirk, and the copy below is only needed for thumbnails/offline use.
+    let ocrResult: OcrResult | null = null;
+    if (mediaType === 'image') {
+      const direct = await recognizeImageText(entryUri);
+      if (!direct.error) {
+        ocrResult = direct;
+      } else if (!direct.available) {
+        moduleUnavailable = true;
+        break;
+      } else {
+        ocrErrors.push(direct.error);
       }
     }
 
-    const ocrResult =
-      mediaType === 'video'
-        ? await recognizeVideoText(localDest)
-        : await recognizeImageText(localDest);
+    const copied = await copyStatusFile(entryUri, localDest);
+    if (!copied) {
+      copyFailures += 1;
+      if (!ocrResult) continue;
+    }
+
+    if (!ocrResult) {
+      ocrResult =
+        mediaType === 'video'
+          ? await recognizeVideoText(localDest)
+          : await recognizeImageText(localDest);
+    }
 
     if (!ocrResult.available) {
-      // Remove temp copy so it can be scanned once installed as APK with ML Kit
-      try {
-        await FileSystem.deleteAsync(localDest, { idempotent: true });
-      } catch {
-        // ignore
-      }
-      return {
-        filesFound: listing.files.length,
-        scannedFiles,
-        newDonations,
-        ocrAvailable: false,
-        message: 'Text recognition is unavailable on this device.',
-      };
+      moduleUnavailable = true;
+      if (copied) await deleteQuietly(localDest);
+      break;
+    }
+
+    if (ocrResult.error) {
+      if (copied) await deleteQuietly(localDest);
+      continue;
+    }
+
+    if (!ocrResult.text.trim()) {
+      // Readable status with no text (photo, blank frame) — not a donation.
+      if (copied) await deleteQuietly(localDest);
+      await markFileSeen(fileKey);
+      continue;
+    }
+
+    const parsed = parseDonationText(ocrResult.text);
+    if (!parsed) {
+      // Not a donation status — remove copied media to keep storage clean.
+      if (copied) await deleteQuietly(localDest);
+      await markFileSeen(fileKey);
+      continue;
     }
 
     await markFileSeen(fileKey);
 
-    const parsed = parseDonationText(ocrResult.text);
-    if (!parsed) {
-      // Not a donation status — remove copied media to keep storage clean
-      try {
-        await FileSystem.deleteAsync(localDest, { idempotent: true });
-      } catch {
-        // ignore
-      }
-      continue;
-    }
-
     const record: DonationRecord = {
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       file_key: fileKey,
-      file_path: localDest,
-      thumbnail_path: ocrResult.thumbnailUri ?? null,
+      file_path: copied ? localDest : '',
+      thumbnail_path: ocrResult.thumbnailUri ?? (copied ? localDest : null),
       type: mediaType,
       ocr_text: ocrResult.text,
       account_number: parsed.account_number,
@@ -366,12 +425,31 @@ export async function scanGrantedDirectory(
     newDonations += 1;
   }
 
+  if (moduleUnavailable) {
+    return {
+      filesFound: listing.files.length,
+      scannedFiles,
+      newDonations,
+      ocrAvailable: false,
+      message:
+        'Text recognition is not working in this build. ' +
+        (ocrErrors[0]
+          ? `Error: ${ocrErrors[0].slice(0, 160)}`
+          : 'The native OCR module is missing.'),
+    };
+  }
+
   const baseMessage =
     newDonations > 0
       ? `Found ${newDonations} new donation ${newDonations === 1 ? 'request' : 'requests'}.`
       : scannedFiles > 0
         ? `Checked ${scannedFiles} new ${scannedFiles === 1 ? 'status' : 'statuses'} — no donation details found.`
         : `Up to date. ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} already checked.`;
+
+  const ocrNote =
+    ocrErrors.length > 0
+      ? ` ${ocrErrors.length} could not be read (${ocrErrors[0].slice(0, 100)}).`
+      : '';
 
   return {
     filesFound: listing.files.length,
@@ -380,9 +458,9 @@ export async function scanGrantedDirectory(
     ocrAvailable: true,
     message:
       copyFailures > 0 && newDonations === 0
-        ? `Found ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} but could not read them. Re-grant folder access in Settings.`
+        ? `Found ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} but could not copy them. Re-grant folder access in Settings.`
         : copyFailures > 0
-          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.`
-          : baseMessage,
+          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.${ocrNote}`
+          : `${baseMessage}${ocrNote}`,
   };
 }
