@@ -1,0 +1,6 @@
+{
+  "installCommand": "true",
+  "buildCommand": "true",
+  "outputDirectory": "artifacts/alms-landing",
+  "framework": null
+}
