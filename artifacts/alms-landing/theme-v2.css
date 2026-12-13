@@ -165,6 +165,15 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 }
 .float-card__s { color: #7b6a45; }
 
+/* the phone takes its height from its own content: never a crop, never a fixed height */
+.phone {
+  top: 50%;
+  height: auto;
+  transform: translateY(-50%);
+}
+.app { height: auto; }
+.app__list { flex: 0 0 auto; }
+
 /* ---------------------------------------------------------------- dark app band */
 .section--app {
   background: #082e2a;
@@ -311,7 +320,19 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 .install-card__btn { background: #0f4c4a; color: #ffffff; }
 
 /* ---------------------------------------------------------------- close on the desk */
-.footer.closing { background: #082e2a; color: #eef5f1; }
+.footer.closing {
+  background: #082e2a;
+  color: #eef5f1;
+  --bg: #082e2a;
+  --surface: #0c3a35;
+  --ink: #eef5f1;
+  --muted: #a9c0b9;
+  --line: rgba(238, 245, 241, .14);
+  --line-strong: rgba(238, 245, 241, .26);
+  --accent: #e0be4a;
+  --action: #e0be4a;
+  --action-ink: #082e2a;
+}
 .footer.closing::before {
   background: radial-gradient(760px 520px at 84% 12%, rgba(224, 190, 74, .12), transparent 68%);
 }
@@ -338,6 +359,14 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   .feature-line__ui { grid-column: 1; }
   .feature-line__ui { justify-self: start; }
   .feature-head .feature-foot { margin-top: var(--s-4); padding-bottom: 0; }
+  .float-card { display: none; }
+  .hero .app__list .d-card:nth-child(2) { display: none; }
+  .phone {
+    left: 50%;
+    margin-left: 0;
+    transform: translate(-50%, -50%) scale(.82);
+    transform-origin: center;
+  }
 }
 
 @media (max-width: 639px) {
@@ -348,6 +377,7 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   .hero__proof { font-size: 13px; }
   .status-strip { top: 12px; left: 12px; padding: 6px 10px 6px 6px; font-size: 11px; }
   .status-strip__avatar { width: 18px; height: 18px; }
+  .phone { transform: translate(-50%, -50%) scale(.9); }
   .feature-line { padding: 12px 0; }
   .feature-line h3 { font-size: 18px; }
   .feature-head .t-lead, .feature-head .feature-foot { display: none; }
@@ -376,5 +406,13 @@ html[data-buttons="tonal"] .btn--secondary:hover {
     min-height: 340px;
     margin-top: 0;
   }
-  .phone { height: calc(100% - 40px); top: 20px; }
+  .float-card { display: none; }
+  .phone { transform: translateY(-50%) scale(.8); }
+  .hero .app__search { display: none; }
+  .hero .app__head { padding-bottom: 7px; }
+  .hero .d-card { padding: 8px 9px; }
+  .hero .d-card__meta { margin-bottom: 5px; }
+  .hero .d-thumb { width: 36px; height: 36px; }
+  .hero .d-num { font-size: 13.5px; }
+  .hero .d-account { margin-top: 6px; padding: 5px 7px; }
 }
