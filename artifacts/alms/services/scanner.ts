@@ -35,6 +35,7 @@ export interface FolderPermissionResult {
 }
 
 export interface ScanSummary {
+  filesFound: number;
   scannedFiles: number;
   newDonations: number;
   ocrAvailable: boolean;
@@ -116,6 +117,49 @@ function detectMediaType(fileName: string): MediaType | null {
   return null;
 }
 
+const STATUS_DIR_NAMES = new Set(['.statuses', 'statuses']);
+
+/**
+ * WhatsApp keeps statuses in `.../Media/.Statuses`. If the user picks the
+ * parent `Media` folder instead (common, because the picker hides dot
+ * folders), descend only into the status folders — never into the rest of
+ * WhatsApp's media, which would mean OCR'ing every chat photo.
+ */
+async function collectStatusFiles(
+  rootUri: string
+): Promise<{ files: string[]; rootReadable: boolean }> {
+  const files: string[] = [];
+  const visited = new Set<string>();
+  let rootReadable = false;
+
+  const visit = async (uri: string, depth: number): Promise<void> => {
+    if (depth > 2 || visited.has(uri)) return;
+    visited.add(uri);
+
+    let entries: string[] = [];
+    try {
+      entries = await FileSystem.StorageAccessFramework.readDirectoryAsync(uri);
+      if (depth === 0) rootReadable = true;
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      const name = getFileNameFromUri(entry);
+      if (detectMediaType(name)) {
+        files.push(entry);
+        continue;
+      }
+      if (depth < 2 && STATUS_DIR_NAMES.has(name.toLowerCase())) {
+        await visit(entry, depth + 1);
+      }
+    }
+  };
+
+  await visit(rootUri, 0);
+  return { files, rootReadable };
+}
+
 async function ensureMediaDir(): Promise<string> {
   const base = FileSystem.documentDirectory;
   if (!base) {
@@ -171,6 +215,7 @@ export async function scanGrantedDirectory(
 
   if (Platform.OS !== 'android') {
     return {
+      filesFound: 0,
       scannedFiles: 0,
       newDonations: 0,
       ocrAvailable: false,
@@ -180,6 +225,7 @@ export async function scanGrantedDirectory(
 
   if (!directoryUri) {
     return {
+      filesFound: 0,
       scannedFiles: 0,
       newDonations: 0,
       ocrAvailable: isOnDeviceOcrAvailable(),
@@ -188,24 +234,36 @@ export async function scanGrantedDirectory(
   }
 
   const ocrReady = isOnDeviceOcrAvailable();
-  let entries: string[] = [];
+  const listing = await collectStatusFiles(directoryUri);
 
-  try {
-    entries = await FileSystem.StorageAccessFramework.readDirectoryAsync(directoryUri);
-  } catch {
+  if (!listing.rootReadable) {
     return {
+      filesFound: 0,
       scannedFiles: 0,
       newDonations: 0,
       ocrAvailable: ocrReady,
-      message: 'Could not read the selected folder. Re-grant folder access in Settings.',
+      message:
+        'Could not read the selected folder. Re-grant folder access in Settings.',
+    };
+  }
+
+  if (listing.files.length === 0) {
+    return {
+      filesFound: 0,
+      scannedFiles: 0,
+      newDonations: 0,
+      ocrAvailable: ocrReady,
+      message:
+        'No status photos or videos in that folder. Grant access to Android/media/com.whatsapp/WhatsApp/Media/.Statuses, and open a status in WhatsApp first.',
     };
   }
 
   const mediaDir = await ensureMediaDir();
   let scannedFiles = 0;
   let newDonations = 0;
+  let copyFailures = 0;
 
-  for (const entryUri of entries) {
+  for (const entryUri of listing.files) {
     const fileName = getFileNameFromUri(entryUri);
     const mediaType = detectMediaType(fileName);
     if (!mediaType) continue;
@@ -236,7 +294,19 @@ export async function scanGrantedDirectory(
         to: localDest,
       });
     } catch {
-      continue;
+      // Some Android builds refuse a direct SAF copy from WhatsApp's media
+      // folder. Reading base64 through the same SAF grant still works.
+      try {
+        const base64 = await FileSystem.readAsStringAsync(entryUri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        await FileSystem.writeAsStringAsync(localDest, base64, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+      } catch {
+        copyFailures += 1;
+        continue;
+      }
     }
 
     const ocrResult =
@@ -252,10 +322,11 @@ export async function scanGrantedDirectory(
         // ignore
       }
       return {
+        filesFound: listing.files.length,
         scannedFiles,
         newDonations,
         ocrAvailable: false,
-        message: 'On-device OCR requires the installed Android APK build (not Expo Go).',
+        message: 'Text recognition is unavailable on this device.',
       };
     }
 
@@ -295,15 +366,23 @@ export async function scanGrantedDirectory(
     newDonations += 1;
   }
 
+  const baseMessage =
+    newDonations > 0
+      ? `Found ${newDonations} new donation ${newDonations === 1 ? 'request' : 'requests'}.`
+      : scannedFiles > 0
+        ? `Checked ${scannedFiles} new ${scannedFiles === 1 ? 'status' : 'statuses'} — no donation details found.`
+        : `Up to date. ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} already checked.`;
+
   return {
+    filesFound: listing.files.length,
     scannedFiles,
     newDonations,
     ocrAvailable: true,
     message:
-      newDonations > 0
-        ? `Found ${newDonations} new donation ${newDonations === 1 ? 'request' : 'requests'}.`
-        : scannedFiles > 0
-          ? `Scanned ${scannedFiles} new ${scannedFiles === 1 ? 'status' : 'statuses'} — no donation requests found.`
-          : 'Up to date. No new statuses to scan.',
+      copyFailures > 0 && newDonations === 0
+        ? `Found ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} but could not read them. Re-grant folder access in Settings.`
+        : copyFailures > 0
+          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.`
+          : baseMessage,
   };
 }

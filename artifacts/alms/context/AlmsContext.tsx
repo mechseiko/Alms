@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import {
@@ -110,6 +111,9 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settingsRef = useRef<AppSettings>(settings);
+  const lastAutoScanRef = useRef<number>(0);
+  const scanningRef = useRef<boolean>(false);
   const ocrAvailable = useMemo(() => isOnDeviceOcrAvailable(), []);
 
   const refreshFromDb = useCallback(async () => {
@@ -119,6 +123,9 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
 
   const runScanWithSettings = useCallback(
     async (currentSettings: AppSettings) => {
+      if (scanningRef.current) return;
+      scanningRef.current = true;
+
       const targetUri =
         currentSettings.activeSource === 'whatsapp_business'
           ? currentSettings.whatsappBusinessUri
@@ -139,11 +146,42 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
         await saveSettings(nextSettings);
         await refreshFromDb();
       } finally {
+        scanningRef.current = false;
         setIsScanning(false);
       }
     },
     [refreshFromDb]
   );
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  // Coming back from WhatsApp (after watching a status) should be enough for
+  // Alms to pick the new file up, without hunting for the refresh button.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+
+      const current = settingsRef.current;
+      if (!current.onboardingCompleted) return;
+
+      const targetUri =
+        current.activeSource === 'whatsapp_business'
+          ? current.whatsappBusinessUri
+          : current.whatsappUri;
+      if (!targetUri) return;
+
+      const now = Date.now();
+      if (now - lastAutoScanRef.current < 45_000) return;
+      lastAutoScanRef.current = now;
+      void runScanWithSettings(current);
+    });
+
+    return () => subscription.remove();
+  }, [runScanWithSettings]);
 
   useEffect(() => {
     let active = true;

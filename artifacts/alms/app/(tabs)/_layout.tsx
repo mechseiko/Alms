@@ -14,7 +14,7 @@ function NativeTabLayout() {
     <NativeTabs>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'sun.max', selected: 'sun.max.fill' }}
+          sf={{ default: 'heart', selected: 'heart.fill' }}
         />
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -82,10 +82,10 @@ function ClassicTabLayout() {
           title: 'Today',
           tabBarIcon: ({ color, focused }) =>
             isIOS ? (
-              <SymbolView name="sun.max" tintColor={color} size={22} />
+              <SymbolView name="heart" tintColor={color} size={22} />
             ) : (
               <Feather
-                name="sun"
+                name="heart"
                 size={21}
                 color={focused ? colors.tint : colors.mutedForeground}
               />

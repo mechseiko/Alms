@@ -16,9 +16,6 @@ interface ScanTestModalProps {
   onSubmitText: (text: string) => Promise<{ added: boolean; message: string }>;
 }
 
-const SAMPLE_FLYER =
-  'URGENT APPEAL: Please kindly support baby Tunde for his hospital surgery. Target: ₦450,000.\nBank: GTBank\nAccount Number: 0123456789\nAccount Name: Adebayo Tunde Relief';
-
 export function ScanTestModal({
   visible,
   onClose,
@@ -68,7 +65,9 @@ export function ScanTestModal({
           </View>
 
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-            Paste text from a text-only status or test Alms's on-device Nigerian bank detector.
+            Paste the text of a donation flyer — from a text-only status, a
+            screenshot or a chat. Alms pulls out the account number and bank on
+            your phone.
           </Text>
 
           <TextInput
@@ -98,18 +97,6 @@ export function ScanTestModal({
           ) : null}
 
           <View style={styles.footerRow}>
-            <Pressable
-              onPress={() => setText(SAMPLE_FLYER)}
-              style={[
-                styles.secondaryBtn,
-                { backgroundColor: colors.muted },
-              ]}
-            >
-              <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
-                Fill sample
-              </Text>
-            </Pressable>
-
             <Pressable
               onPress={handleParse}
               disabled={!text.trim() || submitting}
@@ -180,15 +167,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
-  },
-  secondaryBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 10,
-  },
-  secondaryBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   primaryBtn: {
     paddingHorizontal: 18,

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -13,8 +12,14 @@ import {
 import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import { UpdateModal, type UpdateModalState } from '@/components/UpdateModal';
 import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
+import {
+  cleanReleaseNotes,
+  compareVersions,
+  parseVersion,
+} from '@/services/version';
 import type { ThemePreference, WhatsAppSource } from '@/types/alms';
 
 const GITHUB_RELEASES_API =
@@ -35,46 +40,76 @@ export default function SettingsScreen() {
     settings,
     isScanning,
     scanMessage,
-    ocrAvailable,
     updateSettings,
     requestFolderAccess,
     scanNow,
   } = useAlms();
 
   const [folderMsg, setFolderMsg] = useState<string | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
-  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
-  const [updateDownloadUrl, setUpdateDownloadUrl] = useState<string | null>(
-    null
-  );
+  const [updateVisible, setUpdateVisible] = useState<boolean>(false);
+  const [updateState, setUpdateState] = useState<UpdateModalState>({
+    kind: 'checking',
+  });
 
   const currentVersion = Constants.expoConfig?.version ?? '1.0.0';
 
   const handleCheckForUpdates = async () => {
-    setCheckingUpdate(true);
-    setUpdateMsg(null);
-    setUpdateDownloadUrl(null);
+    setUpdateVisible(true);
+    setUpdateState({ kind: 'checking' });
     try {
       const res = await fetch(GITHUB_RELEASES_API, {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!res.ok) {
-        setUpdateMsg('No published release found yet. Check back after the first build finishes.');
+        setUpdateState({
+          kind: 'error',
+          message:
+            res.status === 404
+              ? 'No published release was found on GitHub yet.'
+              : `GitHub returned ${res.status}. Try again in a minute.`,
+        });
         return;
       }
+
       const data = (await res.json()) as {
         tag_name?: string;
+        name?: string;
+        body?: string;
         assets?: { name: string; browser_download_url: string }[];
       };
-      const tag = data.tag_name ?? 'latest';
-      const apkAsset = data.assets?.find((a) => a.name.endsWith('.apk'));
-      const downloadUrl = apkAsset?.browser_download_url ?? LATEST_APK_URL;
-      setUpdateDownloadUrl(downloadUrl);
-      setUpdateMsg(`Latest release available: ${tag} (installed: v${currentVersion}).`);
+
+      const installed = parseVersion(currentVersion) ?? [0, 0, 0];
+      const latest =
+        parseVersion(data.tag_name) ?? parseVersion(data.name) ?? null;
+      const apk = data.assets?.find((asset) =>
+        asset.name.toLowerCase().endsWith('.apk')
+      );
+
+      if (!latest) {
+        setUpdateState({
+          kind: 'error',
+          message: 'The latest release has no usable version tag.',
+        });
+        return;
+      }
+
+      if (compareVersions(latest, installed) > 0) {
+        setUpdateState({
+          kind: 'available',
+          currentVersion,
+          latestVersion: latest.join('.'),
+          releaseName: data.name ?? `v${latest.join('.')}`,
+          notes: cleanReleaseNotes(data.body),
+          downloadUrl: apk?.browser_download_url ?? LATEST_APK_URL,
+        });
+      } else {
+        setUpdateState({ kind: 'latest', currentVersion });
+      }
     } catch {
-      setUpdateMsg('Could not check GitHub Releases right now. Make sure you are online.');
-    } finally {
-      setCheckingUpdate(false);
+      setUpdateState({
+        kind: 'error',
+        message: 'Check your internet connection and try again.',
+      });
     }
   };
 
@@ -107,6 +142,15 @@ export default function SettingsScreen() {
     settings.activeSource === 'whatsapp_business'
       ? settings.whatsappBusinessUri
       : settings.whatsappUri;
+
+  const grantedPath = activeUri
+    ? decodeURIComponent(activeUri)
+        .replace(
+          /^content:\/\/com\.android\.externalstorage\.documents\/tree\//,
+          ''
+        )
+        .replace(/^primary:/, '')
+    : null;
 
   const bottomPad = Platform.OS === 'web' ? 34 : insets.bottom + 28;
 
@@ -231,6 +275,24 @@ export default function SettingsScreen() {
             : 'No folder granted yet for this source.'}
         </Text>
 
+        <View style={[styles.pathBox, { backgroundColor: colors.muted }]}>
+          <Text style={[styles.pathLabel, { color: colors.mutedForeground }]}>
+            Pick this exact folder in the Android picker
+          </Text>
+          <Text style={[styles.pathText, { color: colors.foreground }]}>
+            Android/media/com.whatsapp/WhatsApp/Media/.Statuses
+          </Text>
+          <Text style={[styles.pathText, { color: colors.mutedForeground }]}>
+            WhatsApp Business:
+            {'\n'}Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses
+          </Text>
+          {grantedPath ? (
+            <Text style={[styles.pathText, { color: colors.primary }]}>
+              Granted: {grantedPath}
+            </Text>
+          ) : null}
+        </View>
+
         <View style={styles.buttonStack}>
           <Pressable
             onPress={() => void scanNow()}
@@ -336,88 +398,45 @@ export default function SettingsScreen() {
         <View style={styles.privacyRow}>
           <Feather name="download-cloud" size={18} color={colors.primary} />
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-            App updates (v{currentVersion})
+            App updates
           </Text>
-        </View>
-        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-          Check GitHub Releases for a newer Android APK build.
-        </Text>
-        <View style={styles.buttonStack}>
-          <Pressable
-            onPress={() => void handleCheckForUpdates()}
-            disabled={checkingUpdate}
-            style={({ pressed }) => [
-              styles.outlineBtn,
-              {
-                borderColor: colors.border,
-                opacity: pressed || checkingUpdate ? 0.75 : 1,
-              },
-            ]}
+          <View
+            style={[styles.versionPill, { backgroundColor: colors.secondary }]}
           >
-            {checkingUpdate ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <Feather name="refresh-cw" size={15} color={colors.foreground} />
-            )}
-            <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
-              {checkingUpdate ? 'Checking...' : 'Check for updates'}
-            </Text>
-          </Pressable>
-
-          {updateDownloadUrl ? (
-            <Pressable
-              onPress={() => void Linking.openURL(updateDownloadUrl)}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                {
-                  backgroundColor: colors.accent,
-                  opacity: pressed ? 0.85 : 1,
-                },
+            <Text
+              style={[
+                styles.versionPillText,
+                { color: colors.secondaryForeground },
               ]}
             >
-              <Feather
-                name="download"
-                size={16}
-                color={colors.accentForeground}
-              />
-              <Text
-                style={[
-                  styles.primaryBtnText,
-                  { color: colors.accentForeground },
-                ]}
-              >
-                Download latest APK
-              </Text>
-            </Pressable>
-          ) : null}
+              v{currentVersion}
+            </Text>
+          </View>
         </View>
-        {updateMsg ? (
-          <Text style={[styles.feedbackText, { color: colors.accentText }]}>
-            {updateMsg}
+        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+          Alms checks GitHub Releases and only prompts you when there is
+          something newer to install.
+        </Text>
+        <Pressable
+          onPress={() => void handleCheckForUpdates()}
+          testID="check-updates-btn"
+          style={({ pressed }) => [
+            styles.outlineBtn,
+            { borderColor: colors.border, opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <Feather name="refresh-cw" size={15} color={colors.foreground} />
+          <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+            Check for updates
           </Text>
-        ) : null}
+        </Pressable>
       </View>
 
-      {/* On-device status & privacy */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.privacyRow}>
-          <Feather name="shield" size={18} color={colors.primary} />
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-            On-device privacy
-          </Text>
-        </View>
-        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-          OCR engine: {ocrAvailable ? 'ML Kit ready on this device' : 'Requires installed Android APK (not Expo Go)'}
-        </Text>
-        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-          Everything runs locally on your phone. Alms has no login, uploads nothing, and never initiates payments.
-        </Text>
-      </View>
+      <UpdateModal
+        visible={updateVisible}
+        state={updateState}
+        onClose={() => setUpdateVisible(false)}
+      />
     </ScrollView>
   );
 }
@@ -503,5 +522,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  versionPill: {
+    marginLeft: 'auto',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  versionPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pathBox: {
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+  },
+  pathLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  pathText: {
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

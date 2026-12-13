@@ -66,6 +66,24 @@ export default function OnboardingScreen() {
         <Text style={[styles.lead, { color: colors.mutedForeground }]}>
           Alms needs access to your WhatsApp Status folder to find donation flyers you have already watched — everything stays on your phone.
         </Text>
+
+        <View
+          style={[
+            styles.pathBox,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.pathLabel, { color: colors.mutedForeground }]}>
+            Choose this folder in the picker
+          </Text>
+          <Text style={[styles.pathText, { color: colors.foreground }]}>
+            Android/media/com.whatsapp/WhatsApp/Media/.Statuses
+          </Text>
+          <Text style={[styles.pathHint, { color: colors.mutedForeground }]}>
+            Open a status in WhatsApp first, then come back here. WhatsApp
+            Business keeps its statuses in com.whatsapp.w4b.
+          </Text>
+        </View>
       </View>
 
       <View style={styles.actions}>
@@ -194,6 +212,31 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     textAlign: 'center',
     maxWidth: 320,
+  },
+  pathBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    gap: 5,
+    marginTop: 6,
+    width: '100%',
+    maxWidth: 360,
+  },
+  pathLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  pathText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  pathHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
   },
   actions: {
     gap: 12,
