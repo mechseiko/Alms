@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Alms Landing Page"
+description = "Single-page mobile-first landing site for Alms, an Android app that finds donation requests in watched WhatsApp Statuses and keeps account numbers ready to copy, with direct APK download from GitHub Releases."
+version = "1.0.0"
+id = "artifacts/alms-web"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18300
+
+[services.development]
+run = "pnpm --filter @workspace/alms-web run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/alms-web", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/alms-web/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18300"
+BASE_PATH = "/"
