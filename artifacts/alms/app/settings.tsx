@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -15,6 +17,7 @@ import { Feather } from '@expo/vector-icons';
 import { UpdateModal, type UpdateModalState } from '@/components/UpdateModal';
 import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
+import { diagnoseOcr } from '@/services/scanner';
 import {
   cleanReleaseNotes,
   compareVersions,
@@ -43,9 +46,13 @@ export default function SettingsScreen() {
     updateSettings,
     requestFolderAccess,
     scanNow,
+    recheckAllStatuses,
   } = useAlms();
 
   const [folderMsg, setFolderMsg] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [testingOcr, setTestingOcr] = useState<boolean>(false);
+  const [ocrTest, setOcrTest] = useState<string | null>(null);
   const [updateVisible, setUpdateVisible] = useState<boolean>(false);
   const [updateState, setUpdateState] = useState<UpdateModalState>({
     kind: 'checking',
@@ -153,6 +160,53 @@ export default function SettingsScreen() {
     : null;
 
   const bottomPad = Platform.OS === 'web' ? 34 : insets.bottom + 28;
+
+  const handleRecheckAll = async () => {
+    setOcrTest(null);
+    await recheckAllStatuses();
+  };
+
+  const handleTestOcr = async () => {
+    setTestingOcr(true);
+    setOcrTest(null);
+    try {
+      const diag = await diagnoseOcr(activeUri);
+      if (!diag.moduleAvailable) {
+        setOcrTest('ML Kit text recognition is missing in this build.');
+        return;
+      }
+      if (diag.samples.length === 0) {
+        setOcrTest('No status photos in the granted folder to test.');
+        return;
+      }
+      setOcrTest(
+        diag.samples
+          .map(
+            (sample, index) =>
+              `#${index + 1} ${
+                sample.error
+                  ? `ERROR: ${sample.error}`
+                  : sample.text.trim().slice(0, 160) || '(no text recognised)'
+              }`
+          )
+          .join('\n\n')
+      );
+    } catch (error) {
+      setOcrTest(error instanceof Error ? error.message : 'Test failed.');
+    } finally {
+      setTestingOcr(false);
+    }
+  };
+
+  const handleShare = async () => {
+    try {
+      await Share.share({
+        message: `Alms — finds donation requests in your WhatsApp Statuses and keeps the account details ready to copy.\n${LATEST_APK_URL}`,
+      });
+    } catch {
+      // dismissed
+    }
+  };
 
   return (
     <ScrollView
@@ -361,6 +415,79 @@ export default function SettingsScreen() {
         ) : null}
       </View>
 
+      {/* Missed a status / OCR self-test */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.privacyRow}>
+          <Feather name="search" size={18} color={colors.primary} />
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+            Missed a status?
+          </Text>
+        </View>
+        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+          Each status is only read once. Re-checking clears that memory and runs
+          text recognition over every status again.
+        </Text>
+
+        <Pressable
+          onPress={() => void handleRecheckAll()}
+          disabled={isScanning}
+          testID="recheck-all-btn"
+          style={({ pressed }) => [
+            styles.outlineBtn,
+            {
+              borderColor: colors.border,
+              opacity: pressed || isScanning ? 0.75 : 1,
+            },
+          ]}
+        >
+          {isScanning ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather name="rotate-ccw" size={15} color={colors.foreground} />
+          )}
+          <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+            {isScanning ? 'Working…' : 'Re-check every status'}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => void handleTestOcr()}
+          disabled={testingOcr}
+          testID="test-ocr-btn"
+          style={({ pressed }) => [
+            styles.outlineBtn,
+            {
+              borderColor: colors.border,
+              opacity: pressed || testingOcr ? 0.75 : 1,
+            },
+          ]}
+        >
+          {testingOcr ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather name="eye" size={15} color={colors.foreground} />
+          )}
+          <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+            {testingOcr ? 'Reading a status…' : 'Test text recognition'}
+          </Text>
+        </Pressable>
+
+        {ocrTest ? (
+          <View style={[styles.testBox, { backgroundColor: colors.muted }]}>
+            <Text
+              style={[styles.testText, { color: colors.secondaryForeground }]}
+            >
+              {ocrTest}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
       {/* Auto-delete unsaved items */}
       <View
         style={[
@@ -386,6 +513,80 @@ export default function SettingsScreen() {
             thumbColor="#FFFFFF"
           />
         </View>
+      </View>
+
+      {/* How to use */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <Pressable
+          onPress={() => setGuideOpen((open) => !open)}
+          style={styles.privacyRow}
+        >
+          <Feather name="help-circle" size={18} color={colors.primary} />
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.foreground, flex: 1 },
+            ]}
+          >
+            How to use
+          </Text>
+          <Feather
+            name={guideOpen ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={colors.mutedForeground}
+          />
+        </Pressable>
+
+        {guideOpen ? (
+          <View style={styles.guide}>
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              1. Open a donation status in WhatsApp (photo or video) so it is
+              saved to your phone.
+            </Text>
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              2. Open Alms. It reads the status and keeps the account details.
+            </Text>
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              3. Tap the account number to copy it, then paste it into your bank
+              app.
+            </Text>
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              Text-only statuses leave no file behind — use the + button and
+              paste the text instead.
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Share / privacy */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <Pressable onPress={() => void handleShare()} style={styles.linkRow}>
+          <Feather name="share-2" size={17} color={colors.foreground} />
+          <Text style={[styles.linkText, { color: colors.foreground }]}>
+            Share Alms
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() =>
+            void Linking.openURL('https://alms-mechseiko.replit.app')
+          }
+          style={styles.linkRow}
+        >
+          <Feather name="shield" size={17} color={colors.foreground} />
+          <Text style={[styles.linkText, { color: colors.foreground }]}>
+            Privacy policy
+          </Text>
+        </Pressable>
       </View>
 
       {/* App updates via GitHub Releases */}
@@ -548,5 +749,26 @@ const styles = StyleSheet.create({
   pathText: {
     fontSize: 12,
     lineHeight: 17,
+  },
+  testBox: {
+    borderRadius: 10,
+    padding: 10,
+  },
+  testText: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  guide: {
+    gap: 6,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  linkText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

@@ -28,6 +28,10 @@ const WHATSAPP_BUSINESS_MEDIA_FALLBACK =
 const SUPPORTED_IMAGE_EXT = ['.jpg', '.jpeg', '.png'];
 const SUPPORTED_VIDEO_EXT = ['.mp4'];
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+// One scan only handles a slice of the backlog so it always finishes; the rest
+// is picked up by the next scan instead of leaving a spinner running forever.
+const MAX_FILES_PER_SCAN = 20;
+const FILE_TIMEOUT_MS = 15_000;
 
 export interface FolderPermissionResult {
   granted: boolean;
@@ -161,6 +165,24 @@ async function collectStatusFiles(
   return { files, rootReadable };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 async function safeFileSize(uri: string): Promise<number> {
   try {
     const info = await FileSystem.getInfoAsync(uri);
@@ -264,7 +286,8 @@ export async function cleanupExpiredUnsavedDonations(): Promise<number> {
 
 export async function scanGrantedDirectory(
   directoryUri: string | null,
-  autoDeleteUnsaved: boolean
+  autoDeleteUnsaved: boolean,
+  onProgress?: (done: number, total: number) => void
 ): Promise<ScanSummary> {
   if (autoDeleteUnsaved) {
     await cleanupExpiredUnsavedDonations();
@@ -316,11 +339,15 @@ export async function scanGrantedDirectory(
   }
 
   const mediaDir = await ensureMediaDir();
-  let scannedFiles = 0;
-  let newDonations = 0;
-  let copyFailures = 0;
-  const ocrErrors: string[] = [];
-  let moduleUnavailable = false;
+
+  // Work out which statuses are new first, so progress is real and the scan
+  // can cap itself instead of grinding through the whole folder every time.
+  const pending: {
+    uri: string;
+    fileName: string;
+    mediaType: MediaType;
+    fileKey: string;
+  }[] = [];
 
   for (const entryUri of listing.files) {
     const fileName = getFileNameFromUri(entryUri);
@@ -340,89 +367,131 @@ export async function scanGrantedDirectory(
     const fileKey = await buildFileKey(fileName, size);
     if (await isFileSeen(fileKey)) continue;
 
+    pending.push({ uri: entryUri, fileName, mediaType, fileKey });
+  }
+
+  const batch = pending.slice(0, MAX_FILES_PER_SCAN);
+  const remaining = pending.length - batch.length;
+
+  let scannedFiles = 0;
+  let newDonations = 0;
+  let copyFailures = 0;
+  const ocrErrors: string[] = [];
+  let moduleUnavailable = false;
+
+  for (let index = 0; index < batch.length; index += 1) {
+    const item = batch[index];
+    onProgress?.(index + 1, batch.length);
     scannedFiles += 1;
 
+    const { uri: entryUri, fileName, mediaType, fileKey } = item;
     const safeFileName = `${Date.now()}_${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     const localDest = `${mediaDir}${safeFileName}`;
 
-    // Read images straight from the granted SAF URI first. This does not
-    // depend on the copy succeeding, so a flyer is never lost to a storage
-    // quirk, and the copy below is only needed for thumbnails/offline use.
-    let ocrResult: OcrResult | null = null;
-    if (mediaType === 'image') {
-      const direct = await recognizeImageText(entryUri);
-      if (!direct.error) {
-        ocrResult = direct;
-      } else if (!direct.available) {
-        moduleUnavailable = true;
-        break;
-      } else {
-        ocrErrors.push(direct.error);
+    try {
+      // Read images straight from the granted SAF URI first. This does not
+      // depend on the copy succeeding, so a flyer is never lost to a storage
+      // quirk, and the copy below is only needed for thumbnails/offline use.
+      let ocrResult: OcrResult | null = null;
+      if (mediaType === 'image') {
+        const direct = await withTimeout(
+          recognizeImageText(entryUri),
+          FILE_TIMEOUT_MS,
+          'Reading status'
+        );
+        if (!direct.error) {
+          ocrResult = direct;
+        } else if (!direct.available) {
+          moduleUnavailable = true;
+          break;
+        }
       }
-    }
 
-    const copied = await copyStatusFile(entryUri, localDest);
-    if (!copied) {
-      copyFailures += 1;
-      if (!ocrResult) continue;
-    }
+      const copied = await withTimeout(
+        copyStatusFile(entryUri, localDest),
+        FILE_TIMEOUT_MS,
+        'Copying status'
+      ).catch(() => false);
+      if (!copied) copyFailures += 1;
 
-    if (!ocrResult) {
-      ocrResult =
-        mediaType === 'video'
-          ? await recognizeVideoText(localDest)
-          : await recognizeImageText(localDest);
-    }
+      if (!ocrResult && copied) {
+        ocrResult =
+          mediaType === 'video'
+            ? await withTimeout(
+                recognizeVideoText(localDest),
+                FILE_TIMEOUT_MS,
+                'Reading video status'
+              )
+            : await withTimeout(
+                recognizeImageText(localDest),
+                FILE_TIMEOUT_MS,
+                'Reading status'
+              );
+      }
 
-    if (!ocrResult.available) {
-      moduleUnavailable = true;
-      if (copied) await deleteQuietly(localDest);
-      break;
-    }
+      if (!ocrResult) {
+        // Nothing read and nothing copied — remember the attempt so this file
+        // cannot force the same slow work on every scan.
+        await markFileSeen(fileKey);
+        continue;
+      }
 
-    if (ocrResult.error) {
-      if (copied) await deleteQuietly(localDest);
-      continue;
-    }
+      if (!ocrResult.available) {
+        moduleUnavailable = true;
+        if (copied) await deleteQuietly(localDest);
+        break;
+      }
 
-    if (!ocrResult.text.trim()) {
-      // Readable status with no text (photo, blank frame) — not a donation.
-      if (copied) await deleteQuietly(localDest);
+      if (ocrResult.error) {
+        ocrErrors.push(ocrResult.error);
+        if (copied) await deleteQuietly(localDest);
+        await markFileSeen(fileKey);
+        continue;
+      }
+
+      if (!ocrResult.text.trim()) {
+        // Readable status with no text (photo, blank frame) — not a donation.
+        if (copied) await deleteQuietly(localDest);
+        await markFileSeen(fileKey);
+        continue;
+      }
+
+      const parsed = parseDonationText(ocrResult.text);
+      if (!parsed) {
+        // Not a donation status — remove copied media to keep storage clean.
+        if (copied) await deleteQuietly(localDest);
+        await markFileSeen(fileKey);
+        continue;
+      }
+
       await markFileSeen(fileKey);
-      continue;
-    }
 
-    const parsed = parseDonationText(ocrResult.text);
-    if (!parsed) {
-      // Not a donation status — remove copied media to keep storage clean.
-      if (copied) await deleteQuietly(localDest);
+      const record: DonationRecord = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        file_key: fileKey,
+        file_path: copied ? localDest : '',
+        thumbnail_path: ocrResult.thumbnailUri ?? (copied ? localDest : null),
+        type: mediaType,
+        ocr_text: ocrResult.text,
+        account_number: parsed.account_number,
+        bank: parsed.bank,
+        account_name: parsed.account_name,
+        cause: parsed.cause,
+        amount_needed: parsed.amount_needed,
+        seen_at: Date.now(),
+        status: 'new',
+        saved: false,
+        note: '',
+        poster_phone: '',
+      };
+
+      await insertDonation(record);
+      newDonations += 1;
+    } catch (error) {
+      ocrErrors.push(error instanceof Error ? error.message : String(error));
+      await deleteQuietly(localDest);
       await markFileSeen(fileKey);
-      continue;
     }
-
-    await markFileSeen(fileKey);
-
-    const record: DonationRecord = {
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-      file_key: fileKey,
-      file_path: copied ? localDest : '',
-      thumbnail_path: ocrResult.thumbnailUri ?? (copied ? localDest : null),
-      type: mediaType,
-      ocr_text: ocrResult.text,
-      account_number: parsed.account_number,
-      bank: parsed.bank,
-      account_name: parsed.account_name,
-      cause: parsed.cause,
-      amount_needed: parsed.amount_needed,
-      seen_at: Date.now(),
-      status: 'new',
-      saved: false,
-      note: '',
-      poster_phone: '',
-    };
-
-    await insertDonation(record);
-    newDonations += 1;
   }
 
   if (moduleUnavailable) {
@@ -451,6 +520,11 @@ export async function scanGrantedDirectory(
       ? ` ${ocrErrors.length} could not be read (${ocrErrors[0].slice(0, 100)}).`
       : '';
 
+  const queueNote =
+    remaining > 0
+      ? ` ${remaining} more ${remaining === 1 ? 'status is' : 'statuses are'} queued — scan again to continue.`
+      : '';
+
   return {
     filesFound: listing.files.length,
     scannedFiles,
@@ -458,9 +532,69 @@ export async function scanGrantedDirectory(
     ocrAvailable: true,
     message:
       copyFailures > 0 && newDonations === 0
-        ? `Found ${listing.files.length} status ${listing.files.length === 1 ? 'file' : 'files'} but could not copy them. Re-grant folder access in Settings.`
+        ? `Found ${pending.length} new status ${pending.length === 1 ? 'file' : 'files'} but could not copy them. Re-grant folder access in Settings.${queueNote}`
         : copyFailures > 0
-          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.${ocrNote}`
-          : `${baseMessage}${ocrNote}`,
+          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.${ocrNote}${queueNote}`
+          : `${baseMessage}${ocrNote}${queueNote}`,
   };
+}
+
+export interface OcrDiagnosticSample {
+  name: string;
+  text: string;
+  error?: string;
+}
+
+export interface OcrDiagnostic {
+  moduleAvailable: boolean;
+  filesFound: number;
+  samples: OcrDiagnosticSample[];
+}
+
+/**
+ * Runs text recognition over a few real status files so the Settings screen can
+ * show what the scanner actually reads, instead of a vague "not working".
+ */
+export async function diagnoseOcr(
+  directoryUri: string | null,
+  limit = 3
+): Promise<OcrDiagnostic> {
+  const moduleAvailable = isOnDeviceOcrAvailable();
+  if (!directoryUri) {
+    return { moduleAvailable, filesFound: 0, samples: [] };
+  }
+
+  const listing = await collectStatusFiles(directoryUri);
+  const images = listing.files.filter(
+    (uri) => detectMediaType(getFileNameFromUri(uri)) === 'image'
+  );
+
+  const samples: OcrDiagnosticSample[] = [];
+  for (const uri of images.slice(0, limit)) {
+    const name = getFileNameFromUri(uri);
+    if (!moduleAvailable) {
+      samples.push({ name, text: '', error: 'ML Kit module is missing.' });
+      continue;
+    }
+    try {
+      const result = await withTimeout(
+        recognizeImageText(uri),
+        20_000,
+        'Text recognition'
+      );
+      samples.push({
+        name,
+        text: result.text.slice(0, 600),
+        error: result.error,
+      });
+    } catch (error) {
+      samples.push({
+        name,
+        text: '',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return { moduleAvailable, filesFound: listing.files.length, samples };
 }

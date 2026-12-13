@@ -15,7 +15,9 @@ import { Feather } from '@expo/vector-icons';
 import { DonationCard } from '@/components/DonationCard';
 import { ScanTestModal } from '@/components/ScanTestModal';
 import { SearchFilterBar } from '@/components/SearchFilterBar';
+import { UpdateModal } from '@/components/UpdateModal';
 import { useAlms } from '@/context/AlmsContext';
+import { useAppUpdate } from '@/hooks/useAppUpdate';
 import { useColors } from '@/hooks/useColors';
 import type { DonationGroup } from '@/types/alms';
 
@@ -41,6 +43,7 @@ export function DonationListScreen({
     groups,
     isScanning,
     scanMessage,
+    scanProgress,
     copiedAccount,
     scanNow,
     copyAccountNumber,
@@ -48,6 +51,9 @@ export function DonationListScreen({
     markStatusGroup,
     addDonationFromText,
   } = useAlms();
+
+  // Today is the landing tab, so the update check runs here by itself.
+  const update = useAppUpdate(mode === 'today');
 
   const [query, setQuery] = useState<string>('');
   const [selectedBank, setSelectedBank] = useState<string | null>(null);
@@ -189,7 +195,7 @@ export function DonationListScreen({
         }
         ListHeaderComponent={
           <View>
-            {scanMessage ? (
+            {scanMessage || (isScanning && scanProgress) ? (
               <View
                 style={[
                   styles.statusBanner,
@@ -200,7 +206,7 @@ export function DonationListScreen({
                 ]}
               >
                 <Feather
-                  name="info"
+                  name={isScanning ? 'loader' : 'info'}
                   size={14}
                   color={colors.secondaryForeground}
                 />
@@ -210,7 +216,9 @@ export function DonationListScreen({
                     { color: colors.secondaryForeground },
                   ]}
                 >
-                  {scanMessage}
+                  {isScanning && scanProgress
+                    ? `Scanning status ${scanProgress.done} of ${scanProgress.total}…`
+                    : scanMessage}
                 </Text>
               </View>
             ) : null}
@@ -333,6 +341,12 @@ export function DonationListScreen({
         visible={pasteModalVisible}
         onClose={() => setPasteModalVisible(false)}
         onSubmitText={addDonationFromText}
+      />
+
+      <UpdateModal
+        visible={update.visible}
+        state={update.state}
+        onClose={update.dismiss}
       />
     </View>
   );

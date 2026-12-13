@@ -247,6 +247,20 @@ export async function markFileSeen(fileKey: string): Promise<void> {
   );
 }
 
+/** Forgets every processed status so the next scan re-reads the whole folder. */
+export async function clearSeenFiles(): Promise<void> {
+  const db = await getSQLiteDb();
+  if (!db) {
+    try {
+      await AsyncStorage.removeItem(WEB_SEEN_KEY);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  await db.runAsync('DELETE FROM seen_files');
+}
+
 export async function getSettings(): Promise<AppSettings> {
   const db = await getSQLiteDb();
   if (!db) {

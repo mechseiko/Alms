@@ -11,6 +11,7 @@ import { AppState, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import {
+  clearSeenFiles,
   getAllDonations,
   getSettings,
   insertDonation,
@@ -45,6 +46,7 @@ interface AlmsContextValue {
   settings: AppSettings;
   isScanning: boolean;
   scanMessage: string | null;
+  scanProgress: { done: number; total: number } | null;
   ocrAvailable: boolean;
   copiedAccount: string | null;
   requestFolderAccess: (
@@ -53,6 +55,7 @@ interface AlmsContextValue {
   ) => Promise<{ granted: boolean; reason?: string }>;
   completeOnboardingWithoutFolder: () => Promise<void>;
   scanNow: () => Promise<void>;
+  recheckAllStatuses: () => Promise<void>;
   copyAccountNumber: (accountNumber: string) => Promise<void>;
   toggleSaveGroup: (accountNumber: string) => Promise<void>;
   markStatusGroup: (accountNumber: string, status: DonationStatus) => Promise<void>;
@@ -109,6 +112,10 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settingsRef = useRef<AppSettings>(settings);
@@ -132,10 +139,12 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
           : currentSettings.whatsappUri;
 
       setIsScanning(true);
+      setScanProgress(null);
       try {
         const result = await scanGrantedDirectory(
           targetUri,
-          currentSettings.autoDeleteUnsaved
+          currentSettings.autoDeleteUnsaved,
+          (done, total) => setScanProgress({ done, total })
         );
         setScanMessage(result.message);
         const nextSettings: AppSettings = {
@@ -148,6 +157,7 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       } finally {
         scanningRef.current = false;
         setIsScanning(false);
+        setScanProgress(null);
       }
     },
     [refreshFromDb]
@@ -175,7 +185,7 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       if (!targetUri) return;
 
       const now = Date.now();
-      if (now - lastAutoScanRef.current < 45_000) return;
+      if (now - lastAutoScanRef.current < 90_000) return;
       lastAutoScanRef.current = now;
       void runScanWithSettings(current);
     });
@@ -270,6 +280,11 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
   }, [settings]);
 
   const scanNow = useCallback(async () => {
+    await runScanWithSettings(settings);
+  }, [runScanWithSettings, settings]);
+
+  const recheckAllStatuses = useCallback(async () => {
+    await clearSeenFiles();
     await runScanWithSettings(settings);
   }, [runScanWithSettings, settings]);
 
@@ -394,11 +409,13 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       settings,
       isScanning,
       scanMessage,
+      scanProgress,
       ocrAvailable,
       copiedAccount,
       requestFolderAccess,
       completeOnboardingWithoutFolder,
       scanNow,
+      recheckAllStatuses,
       copyAccountNumber,
       toggleSaveGroup,
       markStatusGroup,
@@ -415,11 +432,13 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       settings,
       isScanning,
       scanMessage,
+      scanProgress,
       ocrAvailable,
       copiedAccount,
       requestFolderAccess,
       completeOnboardingWithoutFolder,
       scanNow,
+      recheckAllStatuses,
       copyAccountNumber,
       toggleSaveGroup,
       markStatusGroup,

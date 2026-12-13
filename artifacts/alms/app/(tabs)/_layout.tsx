@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useThemePreference } from '@/context/ThemeContext';
+import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -36,6 +37,8 @@ function NativeTabLayout() {
 
 function ClassicTabLayout() {
   const colors = useColors();
+  const { groups } = useAlms();
+  const newCount = groups.filter((group) => group.status === 'new').length;
   const { resolvedScheme } = useThemePreference();
   const isDark = resolvedScheme === 'dark';
   const isIOS = Platform.OS === 'ios';
@@ -80,6 +83,12 @@ function ClassicTabLayout() {
         name="index"
         options={{
           title: 'Today',
+          tabBarBadge: newCount > 0 ? newCount : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.accent,
+            color: colors.accentForeground,
+            fontSize: 10,
+          },
           tabBarIcon: ({ color, focused }) =>
             isIOS ? (
               <SymbolView name="heart" tintColor={color} size={22} />
