@@ -38,24 +38,50 @@ export const NIGERIAN_BANKS: BankPattern[] = [
   { canonical: 'Polaris', patterns: [/\bpolaris\s*bank\b/i, /\bpolaris\b/i, /\bskye\s*bank\b/i] },
 ];
 
-const ACCOUNT_NUMBER_REGEX = /\b\d{10}\b/g;
+// Nigerian account numbers are 10 digits, but flyers print them grouped in
+// every imaginable way: "0123456789", "0123 4567 89", "012-3456-789".
+// Match 10 digits with optional single separators, then strip them.
+const ACCOUNT_NUMBER_REGEX = /\d(?:[ \t-]*\d){9}/g;
+
+function lineAround(text: string, index: number): string {
+  const start = text.lastIndexOf('\n', Math.max(0, index - 1)) + 1;
+  const end = text.indexOf('\n', index);
+  return text.slice(start, end === -1 ? text.length : end);
+}
 
 // Phone numbers in Nigeria commonly start with 070, 080, 081, 090, 091 (11 digits),
-// which won't match \b\d{10}\b. Still guard against 10-digit date/time artifacts.
+// so a 10-digit match that is part of a longer run is rejected.
 function findAccountNumber(text: string): string | null {
-  const matches = text.match(ACCOUNT_NUMBER_REGEX);
-  if (!matches || matches.length === 0) return null;
+  const candidates: { digits: string; index: number }[] = [];
 
-  // Prefer a 10-digit number that appears near "acct", "account", "no", or a bank name
-  const lines = text.split(/\r?\n/);
-  for (const line of lines) {
-    const lineMatch = line.match(/\b\d{10}\b/);
-    if (lineMatch && /acc(?:ount|t)?|bank|no\.?|number|opay|kuda|gtb|zenith|uba|access|palmpay|moniepoint/i.test(line)) {
-      return lineMatch[0];
+  for (const match of text.matchAll(ACCOUNT_NUMBER_REGEX)) {
+    const raw = match[0];
+    const start = match.index ?? 0;
+    const end = start + raw.length;
+    const before = start > 0 ? text[start - 1] : '';
+    const after = end < text.length ? text[end] : '';
+    if (/\d/.test(before) || /\d/.test(after)) continue;
+
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length !== 10) continue;
+    candidates.push({ digits, index: start });
+  }
+
+  if (candidates.length === 0) return null;
+
+  // Prefer a number that sits on a line mentioning an account or a bank.
+  for (const candidate of candidates) {
+    const line = lineAround(text, candidate.index);
+    if (
+      /acc(?:ount|t)?|bank|no\.?|number|opay|kuda|gtb|zenith|uba|access|palmpay|moniepoint|wema|fidelity|union|sterling|polaris|fcmb|stanbic/i.test(
+        line
+      )
+    ) {
+      return candidate.digits;
     }
   }
 
-  return matches[0];
+  return candidates[0].digits;
 }
 
 function findBankName(text: string): string | null {
