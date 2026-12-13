@@ -1,5 +1,5 @@
-import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { openAlmsSQLiteDb, type SQLiteDbLike } from '@/services/sqliteAdapter';
 import type {
   AppSettings,
   DonationRecord,
@@ -11,62 +11,8 @@ const WEB_DONATIONS_KEY = '@alms/donations_v1';
 const WEB_SEEN_KEY = '@alms/seen_files_v1';
 const WEB_SETTINGS_KEY = '@alms/settings_v1';
 
-interface SQLiteDbLike {
-  execAsync(sql: string): Promise<void>;
-  runAsync(sql: string, ...params: (string | number | null)[]): Promise<unknown>;
-  getAllAsync<T>(sql: string, ...params: (string | number | null)[]): Promise<T[]>;
-  getFirstAsync<T>(sql: string, ...params: (string | number | null)[]): Promise<T | null>;
-}
-
-let sqliteDbPromise: Promise<SQLiteDbLike | null> | null = null;
-
 async function getSQLiteDb(): Promise<SQLiteDbLike | null> {
-  if (Platform.OS === 'web') {
-    return null;
-  }
-  if (!sqliteDbPromise) {
-    sqliteDbPromise = (async () => {
-      try {
-        const SQLite = await import('expo-sqlite');
-        const db = (await SQLite.openDatabaseAsync('alms.db')) as unknown as SQLiteDbLike;
-        await db.execAsync(`
-          PRAGMA journal_mode = WAL;
-          CREATE TABLE IF NOT EXISTS donations (
-            id TEXT PRIMARY KEY NOT NULL,
-            file_key TEXT NOT NULL,
-            file_path TEXT NOT NULL,
-            thumbnail_path TEXT,
-            type TEXT NOT NULL,
-            ocr_text TEXT NOT NULL,
-            account_number TEXT NOT NULL,
-            bank TEXT NOT NULL,
-            account_name TEXT NOT NULL,
-            cause TEXT NOT NULL,
-            amount_needed TEXT,
-            seen_at INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'new',
-            saved INTEGER NOT NULL DEFAULT 0,
-            note TEXT NOT NULL DEFAULT '',
-            poster_phone TEXT NOT NULL DEFAULT ''
-          );
-          CREATE INDEX IF NOT EXISTS idx_donations_account ON donations (account_number);
-          CREATE INDEX IF NOT EXISTS idx_donations_seen_at ON donations (seen_at DESC);
-          CREATE TABLE IF NOT EXISTS seen_files (
-            file_key TEXT PRIMARY KEY NOT NULL,
-            seen_at INTEGER NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS app_settings (
-            key TEXT PRIMARY KEY NOT NULL,
-            value TEXT NOT NULL
-          );
-        `);
-        return db;
-      } catch {
-        return null;
-      }
-    })();
-  }
-  return sqliteDbPromise;
+  return openAlmsSQLiteDb();
 }
 
 interface DonationRow {

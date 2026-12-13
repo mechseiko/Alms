@@ -1,30 +1,14 @@
-import { StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { DonationListScreen } from '@/components/DonationListScreen';
 
-export default function TabOneScreen() {
+export default function TodayScreen() {
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Replit Agent is building...</Text>
-      <Text style={styles.text}>
-        Your app will appear here once it's ready.
-      </Text>
-    </View>
+    <DonationListScreen
+      mode="today"
+      title="Today"
+      emptyIcon="inbox"
+      emptyTitle="No donation requests yet"
+      emptySubtitle="Watch statuses in WhatsApp, then pull down to scan. Detected bank details will appear here."
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  text: {
-    fontSize: 16,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-  },
-});

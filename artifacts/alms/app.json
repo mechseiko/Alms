@@ -7,19 +7,42 @@
     "icon": "./assets/images/icon.png",
     "scheme": "alms",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/images/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F4C4A"
+    },
     "ios": {
       "supportsTablet": false
     },
-    "android": {},
+    "android": {
+      "package": "app.alms.donations",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#0F4C4A"
+      }
+    },
     "web": {
       "favicon": "./assets/images/icon.png",
       "output": "static"
     },
     "plugins": [
       "expo-router",
-      "expo-sharing",
       "expo-sqlite",
-      "expo-build-properties"
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Allow Alms to save donation flyers to your gallery."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
