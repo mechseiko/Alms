@@ -226,3 +226,14 @@ if (root) {
 
   render();
 }
+
+/* the map's one loop: let a visitor stop it */
+const map = document.querySelector('.ng-map');
+const mapPause = map && map.querySelector('[data-map-pause]');
+if (map && mapPause) {
+  mapPause.addEventListener('click', () => {
+    const paused = map.classList.toggle('is-paused');
+    mapPause.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    mapPause.setAttribute('aria-label', paused ? 'Play the map animation' : 'Pause the map animation');
+  });
+}

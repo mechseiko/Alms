@@ -165,6 +165,113 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 }
 .float-card__s { color: #7b6a45; }
 
+/* the map of Nigeria */
+.ng-map { position: absolute; inset: 0; }
+.ng-map__stage {
+  position: absolute; left: 50%; top: 50%;
+  height: 78%; width: auto; max-width: 80%;
+  aspect-ratio: 600 / 560;
+  transform: translate(-50%, -50%);
+}
+.ng-map__svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ng-map__shape {
+  fill: rgba(201, 162, 39, .06);
+  stroke: #c9a227;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 16px rgba(224, 190, 74, .16));
+  animation: ng-draw 2.4s cubic-bezier(.22, 1, .36, 1) .2s forwards;
+}
+@keyframes ng-draw { to { stroke-dashoffset: 0; } }
+
+.ng-map__radar {
+  position: absolute; left: 41.69%; top: 49.96%;
+  width: 56%; aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(224, 190, 74, .3), rgba(224, 190, 74, .05) 22%, transparent 44%, transparent);
+  animation: ng-radar 9s linear infinite;
+  pointer-events: none;
+}
+.ng-map__radar::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(224, 190, 74, .12);
+}
+@keyframes ng-radar { to { transform: translate(-50%, -50%) rotate(360deg); } }
+
+.ng-pin {
+  position: absolute; left: var(--x); top: var(--y);
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #e0be4a;
+  box-shadow: 0 0 0 3px rgba(224, 190, 74, .16);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  animation: ng-pin-in .5s var(--ease) forwards;
+  animation-delay: calc(.8s + var(--i) * .1s);
+}
+.ng-pin::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 1px solid rgba(224, 190, 74, .45);
+  animation: ng-pulse 3.2s ease-out infinite;
+  animation-delay: calc(var(--i) * .4s);
+}
+.ng-pin--on {
+  width: 13px; height: 13px;
+  background: #fffdf7;
+  box-shadow: 0 0 0 3px rgba(224, 190, 74, .35);
+}
+.ng-pin__tag {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(14px, -50%);
+  white-space: nowrap; padding: 5px 8px; border-radius: 6px;
+  background: #fffdf7; color: #0b3733;
+  font-family: var(--font-text); font-size: 11px; font-weight: 600; line-height: 1;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .5);
+}
+.ng-map__name {
+  position: absolute; right: 0; top: -6px;
+  font-family: var(--font-display); font-size: 20px; font-weight: 400;
+  letter-spacing: .01em; color: #e0be4a;
+}
+@keyframes ng-pin-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes ng-pulse {
+  0% { transform: scale(.7); opacity: .75; }
+  70%, 100% { transform: scale(1.9); opacity: 0; }
+}
+
+.ng-pause {
+  position: absolute; right: 24px; bottom: 24px; z-index: 4;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .22);
+  background: rgba(255, 255, 255, .1);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #f3f7f4; display: grid; place-items: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.ng-pause:hover { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .34); }
+.ng-pause svg { width: 14px; height: 14px; }
+.ng-pause__play { display: none; }
+.ng-map.is-paused .ng-map__radar,
+.ng-map.is-paused .ng-pin::after { animation-play-state: paused; }
+.ng-map.is-paused .ng-pause__pause { display: none; }
+.ng-map.is-paused .ng-pause__play { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ng-map__shape { animation: none; stroke-dashoffset: 0; }
+  .ng-pin { animation: none; opacity: 1; }
+  .ng-pin::after, .ng-map__radar { animation: none; }
+  .ng-map__radar { display: none; }
+  .ng-pause { display: none; }
+}
+
 /* the phone takes its height from its own content: never a crop, never a fixed height */
 .phone {
   top: 50%;
@@ -353,6 +460,9 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 }
 
 @media (max-width: 767px) {
+  .ng-pin__tag { display: none; }
+  .ng-pause { right: 14px; bottom: 14px; width: 30px; height: 30px; }
+  .ng-map__name { font-size: 17px; }
   .feature-line { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 14px 0; }
   .feature-line h3,
   .feature-line p,
@@ -378,6 +488,7 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   .status-strip { top: 12px; left: 12px; padding: 6px 10px 6px 6px; font-size: 11px; }
   .status-strip__avatar { width: 18px; height: 18px; }
   .phone { transform: translate(-50%, -50%) scale(.9); }
+  .ng-map__stage { height: 86%; }
   .feature-line { padding: 12px 0; }
   .feature-line h3 { font-size: 18px; }
   .feature-head .t-lead, .feature-head .feature-foot { display: none; }
