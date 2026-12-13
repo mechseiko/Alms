@@ -2,68 +2,100 @@ import { NativeModules } from 'react-native';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import type { OcrResult } from '@/services/ocr';
 
-interface TextRecognitionModule {
+interface Recognizer {
   recognize(imageUri: string): Promise<{ text?: string } | string>;
 }
 
-let cachedRecognizer: TextRecognitionModule | null | undefined = undefined;
-
-function hasNativeOcrModule(): boolean {
-  return Boolean(NativeModules?.TextRecognition);
-}
-
-function getNativeRecognizer(): TextRecognitionModule | null {
-  if (cachedRecognizer !== undefined) {
-    return cachedRecognizer;
-  }
-  try {
-    // Dynamic require keeps web/Expo Go bundles from crashing where the
-    // native bindings are absent.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('@react-native-ml-kit/text-recognition');
-    const recognizer = (mod?.default ?? mod) as TextRecognitionModule | undefined;
-    if (recognizer && typeof recognizer.recognize === 'function') {
-      cachedRecognizer = recognizer;
-      return cachedRecognizer;
-    }
-    cachedRecognizer = null;
-    return null;
-  } catch (error) {
-    console.error('[alms-ocr] could not load native module', describeError(error));
-    cachedRecognizer = null;
-    return null;
-  }
-}
+let cachedLocal: Recognizer | null | undefined = undefined;
+let cachedLegacy: Recognizer | null | undefined = undefined;
 
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
 }
 
+/**
+ * Our own Expo module (modules/alms-ocr). It decodes the bitmap explicitly, so
+ * a corrupt or empty file produces a readable error instead of the native
+ * null-pointer crash the third-party bridge threw.
+ */
+function getLocalRecognizer(): Recognizer | null {
+  if (cachedLocal !== undefined) return cachedLocal;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('../modules/alms-ocr');
+    const recognizer = (mod?.default ?? mod) as Recognizer | undefined;
+    if (recognizer && typeof recognizer.recognize === 'function') {
+      cachedLocal = recognizer;
+      return recognizer;
+    }
+    cachedLocal = null;
+    return null;
+  } catch (error) {
+    console.error('[alms-ocr] local module unavailable:', describeError(error));
+    cachedLocal = null;
+    return null;
+  }
+}
+
+function getLegacyRecognizer(): Recognizer | null {
+  if (cachedLegacy !== undefined) return cachedLegacy;
+  try {
+    // Kept as a fallback for builds made before modules/alms-ocr existed.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@react-native-ml-kit/text-recognition');
+    const recognizer = (mod?.default ?? mod) as Recognizer | undefined;
+    if (recognizer && typeof recognizer.recognize === 'function') {
+      cachedLegacy = recognizer;
+      return recognizer;
+    }
+    cachedLegacy = null;
+    return null;
+  } catch (error) {
+    console.error('[alms-ocr] legacy module unavailable:', describeError(error));
+    cachedLegacy = null;
+    return null;
+  }
+}
+
 export function isOnDeviceOcrAvailable(): boolean {
-  return hasNativeOcrModule() && getNativeRecognizer() !== null;
+  return getLocalRecognizer() !== null || getLegacyRecognizer() !== null;
 }
 
 export async function recognizeImageText(imageUri: string): Promise<OcrResult> {
-  const recognizer = getNativeRecognizer();
-  if (!recognizer) {
+  const local = getLocalRecognizer();
+
+  if (local) {
+    try {
+      const res = await local.recognize(imageUri);
+      const text = typeof res === 'string' ? res : res?.text ?? '';
+      return { text, available: true };
+    } catch (error) {
+      const message = describeError(error);
+      console.error('[alms-ocr] recognize failed for', imageUri, message);
+      return { text: '', available: true, error: message };
+    }
+  }
+
+  const legacy = getLegacyRecognizer();
+  if (!legacy) {
     return {
       text: '',
       available: false,
-      error: 'The ML Kit text recognition module is not linked in this build.',
+      error: 'The text recognition module is not linked in this build.',
     };
   }
+
   try {
-    const res = await recognizer.recognize(imageUri);
+    const res = await legacy.recognize(imageUri);
     const text = typeof res === 'string' ? res : res?.text ?? '';
     return { text, available: true };
   } catch (error) {
     const message = describeError(error);
-    console.error('[alms-ocr] recognize failed for', imageUri, message);
+    console.error('[alms-ocr] legacy recognize failed for', imageUri, message);
     return {
       text: '',
-      // The module exists; this particular image could not be read.
-      available: hasNativeOcrModule(),
+      available: Boolean(NativeModules?.TextRecognition),
       error: message,
     };
   }
@@ -82,7 +114,7 @@ export async function recognizeVideoText(videoUri: string): Promise<OcrResult> {
       text: '',
       available: false,
       thumbnailUri: null,
-      error: 'The ML Kit text recognition module is not linked in this build.',
+      error: 'The text recognition module is not linked in this build.',
     };
   }
 
