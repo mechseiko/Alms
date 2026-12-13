@@ -12,8 +12,8 @@ let autoCheckedThisSession = false;
 
 /**
  * Update check shared by the Today screen (automatic) and Settings (manual).
- * On the automatic path it stays quiet unless GitHub has a newer build, and
- * it remembers the tag you dismissed so it does not nag on every launch.
+ * Automatically it stays invisible unless GitHub has a newer build, and it
+ * remembers the tag you dismissed so it does not nag on every launch.
  */
 export function useAppUpdate(autoCheck: boolean) {
   const [visible, setVisible] = useState<boolean>(false);
@@ -21,19 +21,12 @@ export function useAppUpdate(autoCheck: boolean) {
   const dismissedRef = useRef<string | null>(null);
   const lastTagRef = useRef<string>('');
 
-  useEffect(() => {
-    AsyncStorage.getItem(DISMISSED_KEY)
-      .then((value) => {
-        dismissedRef.current = value;
-      })
-      .catch(() => {
-        dismissedRef.current = null;
-      });
-  }, []);
-
   const check = useCallback(async (showWhenCurrent: boolean) => {
-    setVisible(true);
-    setState({ kind: 'checking' });
+    if (showWhenCurrent) {
+      setState({ kind: 'checking' });
+      setVisible(true);
+    }
+
     try {
       const release = await fetchLatestRelease();
       const installedText = installedVersion();
@@ -41,10 +34,12 @@ export function useAppUpdate(autoCheck: boolean) {
 
       if (release.version && compareVersions(release.version, installed) > 0) {
         lastTagRef.current = release.tag;
+
         if (!showWhenCurrent && dismissedRef.current === release.tag) {
           setVisible(false);
           return;
         }
+
         setState({
           kind: 'available',
           currentVersion: installedText,
@@ -53,11 +48,13 @@ export function useAppUpdate(autoCheck: boolean) {
           notes: release.notes,
           downloadUrl: release.downloadUrl,
         });
+        setVisible(true);
         return;
       }
 
       if (showWhenCurrent) {
         setState({ kind: 'latest', currentVersion: installedText });
+        setVisible(true);
       } else {
         setVisible(false);
       }
@@ -70,6 +67,7 @@ export function useAppUpdate(autoCheck: boolean) {
               ? error.message
               : 'Could not check for updates.',
         });
+        setVisible(true);
       } else {
         setVisible(false);
       }
@@ -79,7 +77,15 @@ export function useAppUpdate(autoCheck: boolean) {
   useEffect(() => {
     if (!autoCheck || autoCheckedThisSession) return;
     autoCheckedThisSession = true;
-    void check(false);
+
+    (async () => {
+      try {
+        dismissedRef.current = await AsyncStorage.getItem(DISMISSED_KEY);
+      } catch {
+        dismissedRef.current = null;
+      }
+      await check(false);
+    })();
   }, [autoCheck, check]);
 
   const dismiss = useCallback(() => {
