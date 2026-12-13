@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -9,11 +10,17 @@ import {
   Text,
   View,
 } from 'react-native';
+import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
 import type { ThemePreference, WhatsAppSource } from '@/types/alms';
+
+const GITHUB_RELEASES_API =
+  'https://api.github.com/repos/mechseiko/Alms/releases/latest';
+const LATEST_APK_URL =
+  'https://github.com/mechseiko/Alms/releases/latest/download/alms.apk';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -35,6 +42,41 @@ export default function SettingsScreen() {
   } = useAlms();
 
   const [folderMsg, setFolderMsg] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [updateDownloadUrl, setUpdateDownloadUrl] = useState<string | null>(
+    null
+  );
+
+  const currentVersion = Constants.expoConfig?.version ?? '1.0.0';
+
+  const handleCheckForUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg(null);
+    setUpdateDownloadUrl(null);
+    try {
+      const res = await fetch(GITHUB_RELEASES_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) {
+        setUpdateMsg('No published release found yet. Check back after the first build finishes.');
+        return;
+      }
+      const data = (await res.json()) as {
+        tag_name?: string;
+        assets?: { name: string; browser_download_url: string }[];
+      };
+      const tag = data.tag_name ?? 'latest';
+      const apkAsset = data.assets?.find((a) => a.name.endsWith('.apk'));
+      const downloadUrl = apkAsset?.browser_download_url ?? LATEST_APK_URL;
+      setUpdateDownloadUrl(downloadUrl);
+      setUpdateMsg(`Latest release available: ${tag} (installed: v${currentVersion}).`);
+    } catch {
+      setUpdateMsg('Could not check GitHub Releases right now. Make sure you are online.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleSelectSource = async (source: WhatsAppSource) => {
     await updateSettings({ activeSource: source });
@@ -282,6 +324,78 @@ export default function SettingsScreen() {
             thumbColor="#FFFFFF"
           />
         </View>
+      </View>
+
+      {/* App updates via GitHub Releases */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.privacyRow}>
+          <Feather name="download-cloud" size={18} color={colors.primary} />
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+            App updates (v{currentVersion})
+          </Text>
+        </View>
+        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+          Check GitHub Releases for a newer Android APK build.
+        </Text>
+        <View style={styles.buttonStack}>
+          <Pressable
+            onPress={() => void handleCheckForUpdates()}
+            disabled={checkingUpdate}
+            style={({ pressed }) => [
+              styles.outlineBtn,
+              {
+                borderColor: colors.border,
+                opacity: pressed || checkingUpdate ? 0.75 : 1,
+              },
+            ]}
+          >
+            {checkingUpdate ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Feather name="refresh-cw" size={15} color={colors.foreground} />
+            )}
+            <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+              {checkingUpdate ? 'Checking...' : 'Check for updates'}
+            </Text>
+          </Pressable>
+
+          {updateDownloadUrl ? (
+            <Pressable
+              onPress={() => void Linking.openURL(updateDownloadUrl)}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Feather
+                name="download"
+                size={16}
+                color={colors.accentForeground}
+              />
+              <Text
+                style={[
+                  styles.primaryBtnText,
+                  { color: colors.accentForeground },
+                ]}
+              >
+                Download latest APK
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {updateMsg ? (
+          <Text style={[styles.feedbackText, { color: colors.accentText }]}>
+            {updateMsg}
+          </Text>
+        ) : null}
       </View>
 
       {/* On-device status & privacy */}

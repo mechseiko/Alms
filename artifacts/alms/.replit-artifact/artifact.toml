@@ -1,6 +1,6 @@
 kind = "mobile"
-previewPath = "/"
-title = "Alms"
+previewPath = "/mobile"
+title = "Alms Mobile App"
 description = "An offline-first Android Expo app that scans WhatsApp and WhatsApp Business Status folders, detects donation requests using on-device OCR, extracts Nigerian bank account details, and organizes them into Today, Saved, and Done tabs with one-tap copy, duplicate warnings, and dark mode."
 version = "1.0.0"
 id = "artifacts/alms"
@@ -9,7 +9,7 @@ router = "expo-domain"
 [[services]]
 name = "expo"
 ensurePreviewReachable = "/status"
-paths = [ "/" ]
+paths = [ "/mobile" ]
 localPort = 25857
 
 [services.development]
@@ -21,4 +21,4 @@ run = [ "pnpm", "--filter", "@workspace/alms", "run", "serve" ]
 
 [services.env]
 PORT = "25857"
-BASE_PATH = "/"
+BASE_PATH = "/mobile"
