@@ -30,7 +30,7 @@ const SUPPORTED_VIDEO_EXT = ['.mp4'];
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 // One scan only handles a slice of the backlog so it always finishes; the rest
 // is picked up by the next scan instead of leaving a spinner running forever.
-const MAX_FILES_PER_SCAN = 20;
+const MAX_FILES_PER_SCAN = 30;
 const FILE_TIMEOUT_MS = 15_000;
 
 export interface FolderPermissionResult {
@@ -370,7 +370,10 @@ export async function scanGrantedDirectory(
     pending.push({ uri: entryUri, fileName, mediaType, fileKey });
   }
 
-  const batch = pending.slice(0, MAX_FILES_PER_SCAN);
+  // SAF lists children in creation order, so the tail holds the newest statuses.
+  // Handle those first — a flyer you just watched should not wait behind a
+  // backlog of older ones.
+  const batch = pending.slice(-MAX_FILES_PER_SCAN).reverse();
   const remaining = pending.length - batch.length;
 
   let scannedFiles = 0;
@@ -570,7 +573,8 @@ export async function diagnoseOcr(
   );
 
   const samples: OcrDiagnosticSample[] = [];
-  for (const uri of images.slice(0, limit)) {
+  // Test the newest photos — those are what the user just posted.
+  for (const uri of images.slice(-limit)) {
     const name = getFileNameFromUri(uri);
     if (!moduleAvailable) {
       samples.push({ name, text: '', error: 'ML Kit module is missing.' });
