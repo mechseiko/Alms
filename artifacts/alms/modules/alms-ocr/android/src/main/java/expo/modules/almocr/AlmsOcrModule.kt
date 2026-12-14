@@ -18,37 +18,43 @@ class AlmsOcrModule : Module() {
     Name("AlmsOcr")
 
     AsyncFunction("recognize") { uri: String ->
-      val context = appContext.reactContext
-        ?: throw Exception("The Android context is unavailable.")
+      try {
+        val context = appContext.reactContext
+          ?: throw Exception("The Android context is unavailable.")
 
-      val parsed = Uri.parse(uri)
-      val stream: InputStream = try {
-        if (parsed.scheme == "content") {
-          context.contentResolver.openInputStream(parsed)
-            ?: throw Exception("Could not open $uri")
-        } else {
-          FileInputStream(File(parsed.path ?: throw Exception("Invalid path: $uri")))
+        val parsed = Uri.parse(uri)
+        val stream: InputStream = try {
+          if (parsed.scheme == "content") {
+            context.contentResolver.openInputStream(parsed)
+              ?: throw Exception("Could not open $uri")
+          } else {
+            FileInputStream(File(parsed.path ?: throw Exception("Invalid path: $uri")))
+          }
+        } catch (error: Exception) {
+          throw Exception("Could not open the status file: ${error.message}")
         }
-      } catch (error: Exception) {
-        throw Exception("Could not open the status file: ${error.message}")
+
+        val bitmap: Bitmap? = stream.use { BitmapFactory.decodeStream(it) }
+        if (bitmap == null) {
+          throw Exception("Could not decode an image from this status.")
+        }
+
+        val prepared = scaleDown(bitmap, MAX_SIDE)
+        val image = InputImage.fromBitmap(prepared, 0)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+        val result = Tasks.await(recognizer.process(image))
+          ?: throw Exception("Text recognition returned no result.")
+
+        result.text ?: ""
+      } catch (error: Throwable) {
+        val frames = error.stackTrace.take(3).joinToString(" | ") {
+          "${it.className}.${it.methodName}(${it.fileName}:${it.lineNumber})"
+        }
+        throw Exception(
+          "OCR ${error.javaClass.simpleName}: ${error.message} @ $frames"
+        )
       }
-
-      val bitmap: Bitmap? = stream.use { BitmapFactory.decodeStream(it) }
-      if (bitmap == null) {
-        throw Exception("Could not decode an image from this status.")
-      }
-
-      val prepared = scaleDown(bitmap, MAX_SIDE)
-      val image = InputImage.fromBitmap(prepared, 0)
-      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-
-      val result = try {
-        Tasks.await(recognizer.process(image))
-      } catch (error: Exception) {
-        throw Exception("Text recognition failed: ${error.message}")
-      }
-
-      result.text
     }
   }
 
