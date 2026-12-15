@@ -430,19 +430,23 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   align-items: center;
   gap: 8px;
   margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid #d9e3de;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .62);
   color: #556c67;
   font-family: var(--font-text);
   font-size: 13px;
   line-height: 1.4;
   text-decoration: none;
+  box-shadow: 0 14px 34px -28px rgba(15, 76, 74, .55);
+  transition: border-color .2s ease, background-color .2s ease, color .2s ease;
 }
 .apk-downloads svg { width: 14px; height: 14px; flex: none; color: #0f4c4a; }
-.apk-downloads > span { text-decoration: underline; text-decoration-color: rgba(85, 108, 103, .35); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .apk-downloads__num { color: #0f2c29; font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
-.apk-downloads:hover { color: #0f2c29; }
-.apk-downloads:hover > span { text-decoration-color: #0f4c4a; }
+.apk-downloads:hover { color: #0f2c29; border-color: rgba(15, 76, 74, .38); background: #ffffff; }
 .apk-downloads:hover .apk-downloads__num { color: #0f4c4a; }
-.apk-downloads:focus-visible { outline: 2px solid #0f4c4a; outline-offset: 3px; border-radius: 3px; }
+.apk-downloads:focus-visible { outline: 2px solid #0f4c4a; outline-offset: 3px; border-radius: 999px; }
 
 /* ---------------------------------------------------------------- close on the desk */
 .footer.closing {
