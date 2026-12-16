@@ -444,6 +444,23 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 }
 .apk-downloads svg { width: 14px; height: 14px; flex: none; color: #0f4c4a; }
 .apk-downloads__num { color: #0f2c29; font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+.apk-downloads__skel {
+  display: inline-block;
+  width: 1.9em;
+  height: 1.05em;
+  border-radius: 0.3em;
+  vertical-align: -0.12em;
+  background: linear-gradient(100deg, #dde7e2 38%, #f4f8f5 50%, #dde7e2 62%);
+  background-size: 220% 100%;
+  animation: apk-skel 1.25s linear infinite;
+}
+@keyframes apk-skel {
+  from { background-position: 130% 0; }
+  to { background-position: -30% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apk-downloads__skel { animation: none; }
+}
 .apk-downloads:hover { color: #0f2c29; border-color: rgba(15, 76, 74, .38); background: #ffffff; }
 .apk-downloads:hover .apk-downloads__num { color: #0f4c4a; }
 .apk-downloads:focus-visible { outline: 2px solid #0f4c4a; outline-offset: 3px; border-radius: 999px; }

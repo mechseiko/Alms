@@ -1,9 +1,10 @@
 /**
  * Live APK download count from GitHub Releases.
  *
- * Sums every .apk asset's download_count across the repo's releases. The
- * markup carries the last known total so the line still shows something if
- * the API is rate-limited or offline.
+ * Sums every .apk asset's download_count across the repo's releases. While
+ * the request is in flight the markup shows a skeleton; the number is set
+ * when the API answers. If the API is rate-limited or offline, the
+ * data-download-fallback value is shown instead.
  */
 const count = (node) => Number(node) || 0;
 
@@ -38,6 +39,9 @@ if (nodes.length) {
       });
     })
     .catch(() => {
-      // Keep the static fallback already in the markup.
+      nodes.forEach((node) => {
+        const fallback = node.getAttribute('data-download-fallback');
+        if (fallback) node.textContent = fallback;
+      });
     });
 }
