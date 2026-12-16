@@ -440,7 +440,6 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   line-height: 1.4;
   text-decoration: none;
   box-shadow: 0 14px 34px -28px rgba(15, 76, 74, .55);
-  transition: border-color .2s ease, background-color .2s ease, color .2s ease;
 }
 .apk-downloads svg { width: 14px; height: 14px; flex: none; color: #0f4c4a; }
 .apk-downloads__num { color: #0f2c29; font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -461,9 +460,6 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 @media (prefers-reduced-motion: reduce) {
   .apk-downloads__skel { animation: none; }
 }
-.apk-downloads:hover { color: #0f2c29; border-color: rgba(15, 76, 74, .38); background: #ffffff; }
-.apk-downloads:hover .apk-downloads__num { color: #0f4c4a; }
-.apk-downloads:focus-visible { outline: 2px solid #0f4c4a; outline-offset: 3px; border-radius: 999px; }
 
 /* ---------------------------------------------------------------- close on the desk */
 .footer.closing {
@@ -489,6 +485,13 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 .footer__col h3 { color: #a9c0b9; }
 .footer__col ul a { color: #eef5f1; }
 .footer__legal { color: #a9c0b9; border-top-color: rgba(238, 245, 241, .14); }
+.footer__legal a {
+  color: #eef5f1;
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 245, 241, .35);
+  text-underline-offset: 3px;
+}
+.footer__legal a:hover { color: #e0be4a; text-decoration-color: #e0be4a; }
 .footer.closing .btn--primary { background: #e0be4a; color: #082e2a; }
 .footer.closing .btn--primary:hover { background: #eccb5c; }
 
