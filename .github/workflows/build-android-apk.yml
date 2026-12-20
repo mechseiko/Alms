@@ -26,6 +26,11 @@ jobs:
   build-android-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # Optional: set the ALMS_AI_KEY repository secret to bake an AI key into
+      # the app for every user (Gemini by default, or Groq if it starts gsk_).
+      # Leave the secret unset to ship without AI.
+      EXPO_PUBLIC_ALMS_AI_KEY: ${{ secrets.ALMS_AI_KEY }}
 
     steps:
       - name: Checkout repository

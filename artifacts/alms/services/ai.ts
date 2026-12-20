@@ -1,10 +1,14 @@
 /**
- * Optional verification layer: asks Google Gemini whether an OCR candidate is a
- * real donation request and, if so, for the corrected account details.
+ * Optional verification layer over the on-device OCR.
  *
- * The user supplies their own API key in Settings. Nothing is sent unless AI
- * verification is enabled and a key is present.
+ * - In Settings the owner can paste a Gemini key or a Groq key (auto-detected:
+ *   keys starting with "gsk_" use Groq, others use Google Gemini).
+ * - A build-time key can be baked in for all users without them entering
+ *   anything: EXPO_PUBLIC_ALMS_AI_KEY (GitHub secret ALMS_AI_KEY).
+ * Nothing is sent unless verification is enabled and a key exists.
  */
+
+export const BUILT_IN_AI_KEY = (process.env.EXPO_PUBLIC_ALMS_AI_KEY ?? '').trim();
 
 export interface AiDonationVerdict {
   isDonation: boolean;
@@ -32,6 +36,12 @@ const MODEL_CANDIDATES = [
   'gemini-flash-latest',
 ];
 
+// Groq is OpenAI-compatible and free-tier friendly; text only (no image input).
+const GROQ_MODELS = [
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+];
+
 const AI_PROMPT = `You verify donation requests for an Android app called Alms.
 The input is a WhatsApp Status in Nigeria: an OCR transcript and, when available,
 the status image.
@@ -48,7 +58,9 @@ Rules:
 - NEVER treat an 11-digit Nigerian phone number (070/080/081/090/091...) or a
   short code as an account number. Account numbers are exactly 10 digits.
 - Adverts, sales, giveaways, jobs, POS/agent adverts, religious quotes, news,
-  memes and ordinary photos are NOT donations.
+  memes and ordinary photos are NOT donations. Paid courses, trainings,
+  masterclasses, registration fees, products and services are NOT donations,
+  even when they show a bank account to pay.
 - If the OCR misread digits, use the image to read the account number correctly.
 - Return only JSON with these keys:
   {"isDonation": boolean, "accountNumber": string, "bank": string,
@@ -171,6 +183,87 @@ async function requestWithModel(
   }
 }
 
+async function requestGroq(
+  model: string,
+  input: AiVerifyInput
+): Promise<
+  | { ok: true; verdict: AiDonationVerdict }
+  | { ok: false; error: string; tryNextModel: boolean }
+> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${input.apiKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 512,
+        messages: [
+          { role: 'system', content: AI_PROMPT },
+          {
+            role: 'user',
+            content: `OCR transcript:\n${
+              input.ocrText.trim() || '(no text detected)'
+            }`,
+          },
+        ],
+      }),
+    });
+
+    const bodyText = await res.text();
+    if (!res.ok) {
+      const notFound =
+        res.status === 404 ||
+        /model.*(does not exist|not found|decommissioned)|not supported/i.test(
+          bodyText
+        );
+      return {
+        ok: false,
+        error: `AI request failed (${res.status}): ${bodyText.slice(0, 160)}`,
+        tryNextModel: notFound,
+      };
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      return {
+        ok: false,
+        error: 'AI returned an unreadable response.',
+        tryNextModel: false,
+      };
+    }
+
+    const text: string = parsed?.choices?.[0]?.message?.content ?? '';
+    const json = extractJsonObject(text);
+    if (!json) {
+      return { ok: false, error: 'AI did not return JSON.', tryNextModel: false };
+    }
+
+    return { ok: true, verdict: normalizeVerdict(json) };
+  } catch (error) {
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    return {
+      ok: false,
+      error: aborted
+        ? 'AI request timed out.'
+        : error instanceof Error
+          ? error.message
+          : String(error),
+      tryNextModel: false,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function verifyDonationWithAi(
   input: AiVerifyInput
 ): Promise<AiVerifyOutcome> {
@@ -179,9 +272,13 @@ export async function verifyDonationWithAi(
     return { ok: false, error: 'No AI API key is set.' };
   }
 
+  const useGroq = apiKey.startsWith('gsk_');
+  const models = useGroq ? GROQ_MODELS : MODEL_CANDIDATES;
+  const request = useGroq ? requestGroq : requestWithModel;
+
   let lastError = 'AI verification failed.';
-  for (const model of MODEL_CANDIDATES) {
-    const outcome = await requestWithModel(model, { ...input, apiKey });
+  for (const model of models) {
+    const outcome = await request(model, { ...input, apiKey });
     if (outcome.ok) return outcome;
     lastError = outcome.error;
     if (!outcome.tryNextModel) break;

@@ -3,16 +3,50 @@ import type { ParsedDonation } from '@/types/alms';
 export const DONATION_KEYWORDS = [
   'donate',
   'donation',
+  'donations',
+  'charity',
+  'sadaqah',
+  'zakat',
+  'appeal',
+  'fundraiser',
+  'fundraising',
+  'sponsorship',
+  'contribution',
   'help',
   'support',
-  'raise',
-  'fund',
-  'urgent',
   'account number',
   'acct',
-  'bank',
-  'kindly',
 ] as const;
+
+/**
+ * Explicit donation language. A flyer with this plus a 10-digit account is a
+ * donation request even if it also mentions a course or a product.
+ */
+const EXPLICIT_DONATION_PATTERN =
+  /\b(?:donat\w*|charity|charitable|sadaq\w*|zakat?|zakaat|alms|appeal(?:ing)?|fundrais\w*|sponsor\w*|contribut\w*)\b/i;
+
+/** "please help", "help us", "for assistance", "kindly support", ... */
+const SUPPORT_INTENT_PATTERN =
+  /\b(?:please|pls|kindly)\s+(?:help|support|assist|sponsor|donate|contribute)\b|\b(?:help|support|assist|sponsor)\s+(?:us|him|her|them|this|our|the)\b|\b(?:for|needs?|needed|seeking|request(?:ing)?)\s+(?:assistance|support|help|financial)\b/i;
+
+/**
+ * Paid products and services. If one of these appears without explicit
+ * donation language, the 10-digit number is a payment account for a course,
+ * product or service — not a donation account.
+ */
+const SALES_PATTERN =
+  /\b(?:course|masterclass|master\s+class|bootcamp|seminar|workshop|training|registration|register|enrol+|enroll+|admission|price|pricing|buy|purchase|order|discount|promo|bonus|package|subscription|membership|for\s+sale|product|products|shop|store|business|company|brand|agent|agency|service|services)\b/i;
+
+/**
+ * The key guard against false positives: having a bank account number is not
+ * enough. The text must actually ask for a donation/help, and must not read
+ * like a paid advert.
+ */
+export function hasDonationIntent(text: string): boolean {
+  if (EXPLICIT_DONATION_PATTERN.test(text)) return true;
+  if (SALES_PATTERN.test(text)) return false;
+  return SUPPORT_INTENT_PATTERN.test(text);
+}
 
 interface BankPattern {
   canonical: string;
@@ -36,6 +70,22 @@ export const NIGERIAN_BANKS: BankPattern[] = [
   { canonical: 'Stanbic', patterns: [/\bstanbic\s*ibtc\b/i, /\bstanbic\b/i] },
   { canonical: 'FCMB', patterns: [/\bfcmb\b/i, /\bfirst\s+city\s+monument\b/i] },
   { canonical: 'Polaris', patterns: [/\bpolaris\s*bank\b/i, /\bpolaris\b/i, /\bskye\s*bank\b/i] },
+  { canonical: 'Jaiz', patterns: [/\bjaiz\s*bank\b/i, /\bjaiz\b/i] },
+  { canonical: 'Keystone', patterns: [/\bkeystone\s*bank\b/i, /\bkeystone\b/i] },
+  { canonical: 'Ecobank', patterns: [/\becobank\b/i, /\beco\s*bank\b/i] },
+  { canonical: 'Unity Bank', patterns: [/\bunity\s*bank\b/i] },
+  { canonical: 'Heritage', patterns: [/\bheritage\s*bank\b/i, /\bheritage\b/i] },
+  { canonical: 'Providus', patterns: [/\bprovidus\s*bank\b/i, /\bprovidus\b/i] },
+  { canonical: 'Signature', patterns: [/\bsignature\s*bank\b/i] },
+  { canonical: 'Lotus', patterns: [/\blotus\s*bank\b/i] },
+  { canonical: 'SunTrust', patterns: [/\bsuntrust\s*bank\b/i, /\bsun\s*trust\b/i] },
+  { canonical: 'Globus', patterns: [/\bglobus\s*bank\b/i, /\bglobus\b/i] },
+  { canonical: 'Taj', patterns: [/\btaj\s*bank\b/i] },
+  { canonical: 'Standard Chartered', patterns: [/\bstandard\s+chartered\b/i] },
+  { canonical: 'Citibank', patterns: [/\bcitibank\b/i] },
+  { canonical: 'Optimus', patterns: [/\boptimus\s*bank\b/i] },
+  { canonical: 'Coronation', patterns: [/\bcoronation\s*bank\b/i] },
+  { canonical: 'PremiumTrust', patterns: [/\bpremium\s*trust\b/i] },
 ];
 
 // Nigerian account numbers are 10 digits, but flyers print them grouped in
@@ -96,8 +146,10 @@ function findBankName(text: string): string | null {
 }
 
 function findMatchedKeywords(text: string): string[] {
-  const lower = text.toLowerCase();
-  return DONATION_KEYWORDS.filter((kw) => lower.includes(kw));
+  return DONATION_KEYWORDS.filter((keyword) => {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+  });
 }
 
 function cleanLine(line: string): string {
@@ -150,10 +202,11 @@ function extractAccountName(lines: string[], accountNumber: string, bank: string
 
 function extractAmountNeeded(text: string): string | null {
   const patterns = [
+    /(?:target|goal|needs?|needed|required|remaining)\s*[:\-]?\s*(?:₦|NGN|N)?\s?\d[\d,.]*\s?(?:million|m|k|naira)?/i,
     /(?:₦|NGN|N)\s?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?/i,
     /(?:₦|NGN|N)\s?\d+(?:\.\d+)?\s?(?:million|m|k)\b/i,
     /\b\d{1,3}(?:,\d{3})+\s?(?:naira|ngn)\b/i,
-    /(?:target|goal|need(?:s|ed)?|bill|cost|raise)\s*[:\-]?\s*(?:₦|NGN|N)?\s?\d[\d,.]*\s?(?:million|m|k|naira)?/i,
+    /(?:bill|cost|raise)\s*[:\-]?\s*(?:₦|NGN|N)?\s?\d[\d,.]*\s?(?:million|m|k|naira)?/i,
   ];
   for (const regex of patterns) {
     const match = text.match(regex);
@@ -194,21 +247,26 @@ function extractCause(lines: string[], accountNumber: string, accountName: strin
 
 /**
  * Runs 100% on-device with zero network calls.
- * Counts as a donation when it has a 10-digit account number AND
- * at least one donation keyword or Nigerian bank name.
+ * Counts as a donation only when it has a 10-digit account number AND the
+ * text actually asks for a donation/help (and does not read like a paid ad).
  */
-export function parseDonationText(rawText: string): ParsedDonation | null {
+export function parseDonationText(
+  rawText: string,
+  options?: { requireDonationIntent?: boolean }
+): ParsedDonation | null {
   if (!rawText || rawText.trim().length < 10) return null;
 
   const accountNumber = findAccountNumber(rawText);
   if (!accountNumber) return null;
 
+  // A bank account number alone is not enough: course fees, product adverts
+  // and random documents also contain account numbers. Manual pastes are
+  // exempt because the user explicitly chose to add that text.
+  const requireIntent = options?.requireDonationIntent ?? true;
+  if (requireIntent && !hasDonationIntent(rawText)) return null;
+
   const bank = findBankName(rawText);
   const matchedKeywords = findMatchedKeywords(rawText);
-
-  if (!bank && matchedKeywords.length === 0) {
-    return null;
-  }
 
   const lines = rawText
     .split(/\r?\n/)

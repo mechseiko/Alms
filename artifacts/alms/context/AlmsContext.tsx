@@ -22,6 +22,7 @@ import {
   updateStatusByAccount,
 } from '@/services/database';
 import { isOnDeviceOcrAvailable } from '@/services/ocr';
+import { BUILT_IN_AI_KEY } from '@/services/ai';
 import { parseDonationText } from '@/services/parser';
 import {
   cleanupExpiredUnsavedDonations,
@@ -141,10 +142,12 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       setIsScanning(true);
       setScanProgress(null);
       try {
+        const aiKey =
+          currentSettings.aiApiKey.trim() || BUILT_IN_AI_KEY;
+        const aiEnabled =
+          currentSettings.aiEnabled || Boolean(BUILT_IN_AI_KEY);
         const aiOptions =
-          currentSettings.aiEnabled && currentSettings.aiApiKey.trim()
-            ? { apiKey: currentSettings.aiApiKey.trim() }
-            : undefined;
+          aiEnabled && aiKey ? { apiKey: aiKey } : undefined;
         const result = await scanGrantedDirectory(
           targetUri,
           currentSettings.autoDeleteUnsaved,
@@ -361,7 +364,9 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
 
   const addDonationFromText = useCallback(
     async (rawText: string): Promise<{ added: boolean; message: string }> => {
-      const parsed = parseDonationText(rawText);
+      const parsed = parseDonationText(rawText, {
+        requireDonationIntent: false,
+      });
       if (!parsed) {
         return {
           added: false,

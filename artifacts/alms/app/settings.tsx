@@ -19,6 +19,7 @@ import { UpdateModal, type UpdateModalState } from '@/components/UpdateModal';
 import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
 import { diagnoseOcr } from '@/services/scanner';
+import { BUILT_IN_AI_KEY } from '@/services/ai';
 import {
   cleanReleaseNotes,
   compareVersions,
@@ -59,6 +60,7 @@ export default function SettingsScreen() {
     kind: 'checking',
   });
   const [aiKeyDraft, setAiKeyDraft] = useState<string>(settings.aiApiKey ?? '');
+  const builtInAi = Boolean(BUILT_IN_AI_KEY);
 
   useEffect(() => {
     setAiKeyDraft(settings.aiApiKey ?? '');
@@ -613,54 +615,59 @@ export default function SettingsScreen() {
             AI verification
           </Text>
           <Switch
-            value={settings.aiEnabled}
+            value={builtInAi ? true : settings.aiEnabled}
+            disabled={builtInAi}
             onValueChange={(val) => void updateSettings({ aiEnabled: val })}
             trackColor={{ false: colors.border, true: colors.primary }}
             thumbColor="#FFFFFF"
           />
         </View>
         <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-          Optional. Sends status images and their OCR text to Google Gemini to
-          confirm they are real donation requests and to correct account
-          details. Needs internet and a Gemini API key.
+          {builtInAi
+            ? 'AI verification is included in this build. Status images and OCR text may be sent to the AI provider to confirm donations.'
+            : 'Optional. Sends status images and their OCR text to Gemini or Groq to confirm they are real donation requests and to correct account details. Needs internet and an API key.'}
         </Text>
-        <TextInput
-          value={aiKeyDraft}
-          onChangeText={setAiKeyDraft}
-          onBlur={() => void updateSettings({ aiApiKey: aiKeyDraft.trim() })}
-          placeholder="Paste your Gemini API key"
-          placeholderTextColor={colors.mutedForeground}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          testID="ai-key-input"
-          style={[
-            styles.aiInput,
-            {
-              backgroundColor: colors.muted,
-              borderColor: colors.border,
-              color: colors.foreground,
-            },
-          ]}
-        />
-        <Pressable
-          onPress={() =>
-            void Linking.openURL('https://aistudio.google.com/app/apikey')
-          }
-          style={({ pressed }) => [
-            styles.outlineBtn,
-            { borderColor: colors.border, opacity: pressed ? 0.75 : 1 },
-          ]}
-        >
-          <Feather name="key" size={15} color={colors.foreground} />
-          <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
-            Get a free Gemini API key
-          </Text>
-        </Pressable>
-        {settings.aiEnabled && !settings.aiApiKey.trim() ? (
-          <Text style={[styles.feedbackText, { color: colors.accentText }]}>
-            Add a key to start verifying with AI.
-          </Text>
+        {!builtInAi ? (
+          <>
+            <TextInput
+              value={aiKeyDraft}
+              onChangeText={setAiKeyDraft}
+              onBlur={() => void updateSettings({ aiApiKey: aiKeyDraft.trim() })}
+              placeholder="Paste Gemini or Groq API key"
+              placeholderTextColor={colors.mutedForeground}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              testID="ai-key-input"
+              style={[
+                styles.aiInput,
+                {
+                  backgroundColor: colors.muted,
+                  borderColor: colors.border,
+                  color: colors.foreground,
+                },
+              ]}
+            />
+            <Pressable
+              onPress={() =>
+                void Linking.openURL('https://aistudio.google.com/app/apikey')
+              }
+              style={({ pressed }) => [
+                styles.outlineBtn,
+                { borderColor: colors.border, opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <Feather name="key" size={15} color={colors.foreground} />
+              <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+                Get a free Gemini API key
+              </Text>
+            </Pressable>
+            {settings.aiEnabled && !settings.aiApiKey.trim() ? (
+              <Text style={[styles.feedbackText, { color: colors.accentText }]}>
+                Add a key to start verifying with AI.
+              </Text>
+            ) : null}
+          </>
         ) : null}
       </View>
 
