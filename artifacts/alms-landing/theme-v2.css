@@ -516,6 +516,10 @@ html[data-buttons="tonal"] .btn--secondary:hover {
 .footer.closing .btn--primary:hover { background: #eccb5c; }
 
 /* ---------------------------------------------------------------- responsive */
+@media (min-width: 1024px) and (min-height: 821px) {
+  .hero--collage .hero__text { padding-top: 46px; }
+}
+
 @media (max-width: 1023px) {
   .hero--collage h1 { font-size: clamp(40px, 6vw, 56px); }
   .hero__lead { max-width: 52ch; }
