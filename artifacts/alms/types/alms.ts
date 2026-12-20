@@ -50,6 +50,9 @@ export interface AppSettings {
   autoDeleteUnsaved: boolean;
   onboardingCompleted: boolean;
   lastScannedAt: number | null;
+  /** Optional Gemini verification over the on-device OCR results. */
+  aiEnabled: boolean;
+  aiApiKey: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -60,4 +63,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoDeleteUnsaved: true,
   onboardingCompleted: false,
   lastScannedAt: null,
+  aiEnabled: false,
+  aiApiKey: '',
 };

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { UpdateModalState } from '@/components/UpdateModal';
 import { fetchLatestRelease, installedVersion } from '@/services/updates';
 import { compareVersions, parseVersion } from '@/services/version';
 
 const DISMISSED_KEY = '@alms/dismissed_update_tag';
-
-// The automatic check should happen once per app launch, not every time the
-// Today tab remounts (tab switches would otherwise hit the GitHub API).
-let autoCheckedThisSession = false;
+// Re-check at most every 10 minutes while the app comes back to the foreground,
+// so a release published while the app is open is noticed without a restart.
+const AUTO_RECHECK_MS = 10 * 60 * 1000;
+let lastAutoCheckAt = 0;
 
 /**
  * Update check shared by the Today screen (automatic) and Settings (manual).
@@ -21,7 +22,7 @@ export function useAppUpdate(autoCheck: boolean) {
   const dismissedRef = useRef<string | null>(null);
   const lastTagRef = useRef<string>('');
 
-  const check = useCallback(async (showWhenCurrent: boolean) => {
+  const check = useCallback(async (showWhenCurrent: boolean): Promise<boolean> => {
     if (showWhenCurrent) {
       setState({ kind: 'checking' });
       setVisible(true);
@@ -37,7 +38,7 @@ export function useAppUpdate(autoCheck: boolean) {
 
         if (!showWhenCurrent && dismissedRef.current === release.tag) {
           setVisible(false);
-          return;
+          return true;
         }
 
         setState({
@@ -49,7 +50,7 @@ export function useAppUpdate(autoCheck: boolean) {
           downloadUrl: release.downloadUrl,
         });
         setVisible(true);
-        return;
+        return true;
       }
 
       if (showWhenCurrent) {
@@ -58,6 +59,7 @@ export function useAppUpdate(autoCheck: boolean) {
       } else {
         setVisible(false);
       }
+      return true;
     } catch (error) {
       if (showWhenCurrent) {
         setState({
@@ -71,21 +73,43 @@ export function useAppUpdate(autoCheck: boolean) {
       } else {
         setVisible(false);
       }
+      return false;
     }
   }, []);
 
   useEffect(() => {
-    if (!autoCheck || autoCheckedThisSession) return;
-    autoCheckedThisSession = true;
+    if (!autoCheck) return;
+    let cancelled = false;
 
-    (async () => {
+    const runAuto = async () => {
+      const now = Date.now();
+      if (now - lastAutoCheckAt < AUTO_RECHECK_MS) return;
+      lastAutoCheckAt = now;
+
       try {
         dismissedRef.current = await AsyncStorage.getItem(DISMISSED_KEY);
       } catch {
         dismissedRef.current = null;
       }
-      await check(false);
-    })();
+      if (cancelled) return;
+
+      const ok = await check(false);
+      if (!ok) {
+        // Let the next foreground retry instead of waiting the full interval.
+        lastAutoCheckAt = 0;
+      }
+    };
+
+    void runAuto();
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void runAuto();
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
   }, [autoCheck, check]);
 
   const dismiss = useCallback(() => {

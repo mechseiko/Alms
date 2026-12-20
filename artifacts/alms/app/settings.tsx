@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Constants from 'expo-constants';
@@ -57,6 +58,11 @@ export default function SettingsScreen() {
   const [updateState, setUpdateState] = useState<UpdateModalState>({
     kind: 'checking',
   });
+  const [aiKeyDraft, setAiKeyDraft] = useState<string>(settings.aiApiKey ?? '');
+
+  useEffect(() => {
+    setAiKeyDraft(settings.aiApiKey ?? '');
+  }, [settings.aiApiKey]);
 
   const currentVersion = Constants.expoConfig?.version ?? '1.0.0';
 
@@ -589,6 +595,75 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
+      {/* AI verification (optional) */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.privacyRow}>
+          <Feather name="cpu" size={18} color={colors.primary} />
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.foreground, flex: 1 },
+            ]}
+          >
+            AI verification
+          </Text>
+          <Switch
+            value={settings.aiEnabled}
+            onValueChange={(val) => void updateSettings({ aiEnabled: val })}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+        <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+          Optional. Sends status images and their OCR text to Google Gemini to
+          confirm they are real donation requests and to correct account
+          details. Needs internet and a Gemini API key.
+        </Text>
+        <TextInput
+          value={aiKeyDraft}
+          onChangeText={setAiKeyDraft}
+          onBlur={() => void updateSettings({ aiApiKey: aiKeyDraft.trim() })}
+          placeholder="Paste your Gemini API key"
+          placeholderTextColor={colors.mutedForeground}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          testID="ai-key-input"
+          style={[
+            styles.aiInput,
+            {
+              backgroundColor: colors.muted,
+              borderColor: colors.border,
+              color: colors.foreground,
+            },
+          ]}
+        />
+        <Pressable
+          onPress={() =>
+            void Linking.openURL('https://aistudio.google.com/app/apikey')
+          }
+          style={({ pressed }) => [
+            styles.outlineBtn,
+            { borderColor: colors.border, opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <Feather name="key" size={15} color={colors.foreground} />
+          <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>
+            Get a free Gemini API key
+          </Text>
+        </Pressable>
+        {settings.aiEnabled && !settings.aiApiKey.trim() ? (
+          <Text style={[styles.feedbackText, { color: colors.accentText }]}>
+            Add a key to start verifying with AI.
+          </Text>
+        ) : null}
+      </View>
+
       {/* App updates via GitHub Releases */}
       <View
         style={[
@@ -749,6 +824,13 @@ const styles = StyleSheet.create({
   pathText: {
     fontSize: 12,
     lineHeight: 17,
+  },
+  aiInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+    fontSize: 14,
   },
   testBox: {
     borderRadius: 10,

@@ -14,7 +14,12 @@ import {
   recognizeVideoText,
 } from '@/services/ocr';
 import type { OcrResult } from '@/services/ocr';
-import { parseDonationText } from '@/services/parser';
+import {
+  DONATION_KEYWORDS,
+  NIGERIAN_BANKS,
+  parseDonationText,
+} from '@/services/parser';
+import { verifyDonationWithAi } from '@/services/ai';
 
 const WHATSAPP_STATUSES_SUBPATH =
   'Android/media/com.whatsapp/WhatsApp/Media/.Statuses';
@@ -32,6 +37,11 @@ const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 // is picked up by the next scan instead of leaving a spinner running forever.
 const MAX_FILES_PER_SCAN = 30;
 const FILE_TIMEOUT_MS = 15_000;
+const AI_TIMEOUT_MS = 40_000;
+
+export interface AiScanOptions {
+  apiKey: string;
+}
 
 export interface FolderPermissionResult {
   granted: boolean;
@@ -183,6 +193,37 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function normalizeAccountNumber(value: string): string | null {
+  const digits = value.replace(/\D/g, '');
+  return digits.length === 10 ? digits : null;
+}
+
+function looksLikeDonationCandidate(text: string): boolean {
+  if (!text.trim()) return false;
+  if (/\d(?:[ \t-]*\d){7,}/.test(text)) return true;
+  const lower = text.toLowerCase();
+  if (DONATION_KEYWORDS.some((keyword) => lower.includes(keyword))) return true;
+  return NIGERIAN_BANKS.some((bank) =>
+    bank.patterns.some((pattern) => pattern.test(text))
+  );
+}
+
+async function readImageBase64(
+  uri: string
+): Promise<{ data: string; mimeType: string } | null> {
+  try {
+    const data = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (!data) return null;
+    const lower = uri.toLowerCase();
+    const mimeType = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    return { data, mimeType };
+  } catch {
+    return null;
+  }
+}
+
 async function safeFileSize(uri: string): Promise<number> {
   try {
     const info = await FileSystem.getInfoAsync(uri);
@@ -287,7 +328,8 @@ export async function cleanupExpiredUnsavedDonations(): Promise<number> {
 export async function scanGrantedDirectory(
   directoryUri: string | null,
   autoDeleteUnsaved: boolean,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  aiOptions?: AiScanOptions
 ): Promise<ScanSummary> {
   if (autoDeleteUnsaved) {
     await cleanupExpiredUnsavedDonations();
@@ -381,6 +423,9 @@ export async function scanGrantedDirectory(
   let copyFailures = 0;
   const ocrErrors: string[] = [];
   let moduleUnavailable = false;
+  let aiVerifiedCount = 0;
+  let aiRejectedCount = 0;
+  const aiErrorMessages: string[] = [];
 
   for (let index = 0; index < batch.length; index += 1) {
     const item = batch[index];
@@ -459,9 +504,87 @@ export async function scanGrantedDirectory(
         continue;
       }
 
-      const parsed = parseDonationText(ocrResult.text);
-      if (!parsed) {
-        // Not a donation status — remove copied media to keep storage clean.
+      const ocrText = ocrResult.text;
+      const localParsed = parseDonationText(ocrText);
+      let parsed = localParsed;
+      let rejectedByAi = false;
+
+      // AI verification: only candidates worth checking are sent, so ordinary
+      // statuses do not cost an API call. The model gets the image too, so it
+      // can read digits the OCR missed and veto false positives.
+      if (
+        aiOptions?.apiKey &&
+        (localParsed !== null || looksLikeDonationCandidate(ocrText))
+      ) {
+        const imageSource =
+          mediaType === 'video'
+            ? ocrResult.thumbnailUri
+            : copied
+              ? localDest
+              : entryUri;
+        const image = imageSource ? await readImageBase64(imageSource) : null;
+
+        try {
+          const outcome = await withTimeout(
+            verifyDonationWithAi({
+              apiKey: aiOptions.apiKey,
+              ocrText,
+              imageBase64: image?.data ?? null,
+              imageMimeType: image?.mimeType ?? null,
+            }),
+            AI_TIMEOUT_MS,
+            'AI verification'
+          );
+
+          if (outcome.ok) {
+            if (!outcome.verdict.isDonation) {
+              rejectedByAi = true;
+              aiRejectedCount += 1;
+            } else {
+              const aiAccount = normalizeAccountNumber(
+                outcome.verdict.accountNumber
+              );
+              if (aiAccount) {
+                parsed = {
+                  account_number: aiAccount,
+                  bank:
+                    outcome.verdict.bank ||
+                    localParsed?.bank ||
+                    'Nigerian Bank',
+                  account_name:
+                    outcome.verdict.accountName ||
+                    localParsed?.account_name ||
+                    'Account holder not detected',
+                  cause:
+                    outcome.verdict.cause ||
+                    localParsed?.cause ||
+                    'Donation request from WhatsApp Status',
+                  amount_needed:
+                    outcome.verdict.amountNeeded ||
+                    localParsed?.amount_needed ||
+                    null,
+                  matchedKeywords: localParsed?.matchedKeywords ?? [],
+                };
+                aiVerifiedCount += 1;
+              } else if (!parsed) {
+                rejectedByAi = true;
+                aiRejectedCount += 1;
+              }
+            }
+          } else if (aiErrorMessages.length < 1) {
+            aiErrorMessages.push(outcome.error);
+          }
+        } catch (error) {
+          if (aiErrorMessages.length < 1) {
+            aiErrorMessages.push(
+              error instanceof Error ? error.message : String(error)
+            );
+          }
+        }
+      }
+
+      if (rejectedByAi || !parsed) {
+        // Not a donation (or rejected by AI) — keep storage clean.
         if (copied) await deleteQuietly(localDest);
         await markFileSeen(fileKey);
         continue;
@@ -475,7 +598,7 @@ export async function scanGrantedDirectory(
         file_path: copied ? localDest : '',
         thumbnail_path: ocrResult.thumbnailUri ?? (copied ? localDest : null),
         type: mediaType,
-        ocr_text: ocrResult.text,
+        ocr_text: ocrText,
         account_number: parsed.account_number,
         bank: parsed.bank,
         account_name: parsed.account_name,
@@ -528,6 +651,17 @@ export async function scanGrantedDirectory(
       ? ` ${remaining} more ${remaining === 1 ? 'status is' : 'statuses are'} queued — scan again to continue.`
       : '';
 
+  const aiNotes =
+    (aiVerifiedCount > 0
+      ? ` AI verified ${aiVerifiedCount}.`
+      : '') +
+    (aiRejectedCount > 0
+      ? ` AI rejected ${aiRejectedCount} non-donation ${aiRejectedCount === 1 ? 'match' : 'matches'}.`
+      : '') +
+    (aiErrorMessages.length > 0
+      ? ` AI unavailable: ${aiErrorMessages[0].slice(0, 100)}.`
+      : '');
+
   return {
     filesFound: listing.files.length,
     scannedFiles,
@@ -537,8 +671,8 @@ export async function scanGrantedDirectory(
       copyFailures > 0 && newDonations === 0
         ? `Found ${pending.length} new status ${pending.length === 1 ? 'file' : 'files'} but could not copy them. Re-grant folder access in Settings.${queueNote}`
         : copyFailures > 0
-          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.${ocrNote}${queueNote}`
-          : `${baseMessage}${ocrNote}${queueNote}`,
+          ? `${baseMessage} ${copyFailures} ${copyFailures === 1 ? 'file' : 'files'} could not be copied.${ocrNote}${aiNotes}${queueNote}`
+          : `${baseMessage}${ocrNote}${aiNotes}${queueNote}`,
   };
 }
 

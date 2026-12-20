@@ -141,10 +141,15 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       setIsScanning(true);
       setScanProgress(null);
       try {
+        const aiOptions =
+          currentSettings.aiEnabled && currentSettings.aiApiKey.trim()
+            ? { apiKey: currentSettings.aiApiKey.trim() }
+            : undefined;
         const result = await scanGrantedDirectory(
           targetUri,
           currentSettings.autoDeleteUnsaved,
-          (done, total) => setScanProgress({ done, total })
+          (done, total) => setScanProgress({ done, total }),
+          aiOptions
         );
         setScanMessage(result.message);
         const nextSettings: AppSettings = {
