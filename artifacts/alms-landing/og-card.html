@@ -3,30 +3,68 @@
 <head>
 <meta charset="utf-8">
 <title>Alms OG card</title>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   html, body { margin: 0; padding: 0; }
   body {
-    width: 1200px; height: 630px;
+    width: 1200px; height: 630px; overflow: hidden;
     background: #082e2a;
     background-image:
-      radial-gradient(900px 600px at 50% -10%, rgba(201, 162, 39, .14), transparent 62%),
-      radial-gradient(720px 520px at 50% 116%, rgba(15, 76, 74, .6), transparent 66%);
-    display: flex; align-items: center; justify-content: center; gap: 64px;
+      radial-gradient(820px 640px at 84% 42%, rgba(201, 162, 39, .24), transparent 64%),
+      radial-gradient(760px 560px at 0% 100%, rgba(15, 76, 74, .72), transparent 66%);
     font-family: "Instrument Sans", system-ui, sans-serif;
+    color: #f3f7f4;
   }
-  .mark { width: 190px; height: 190px; display: block; }
-  .word { font-size: 190px; font-weight: 600; color: #f3f7f4; letter-spacing: -0.035em; line-height: 1; }
+  body::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: radial-gradient(circle, rgba(224, 190, 74, .13) 1.2px, transparent 1.8px);
+    background-size: 36px 36px;
+    -webkit-mask-image: radial-gradient(62% 66% at 80% 46%, #000, transparent 72%);
+    mask-image: radial-gradient(62% 66% at 80% 46%, #000, transparent 72%);
+  }
+  .wrap { position: relative; z-index: 1; height: 100%; padding: 72px 86px; display: flex; align-items: center; justify-content: space-between; gap: 40px; }
+  .left { max-width: 640px; }
+  .lock { display: flex; align-items: center; gap: 18px; }
+  .tile { width: 78px; height: 78px; display: block; }
+  .word { font-size: 58px; font-weight: 600; letter-spacing: -0.035em; line-height: 1; color: #f3f7f4; }
+  h1 { font-family: "Newsreader", Georgia, serif; font-weight: 400; font-size: 66px; line-height: 1.02; letter-spacing: -0.025em; margin: 40px 0 22px; color: #f3f7f4; }
+  .sub { font-size: 23px; font-weight: 500; color: #a9c0b9; line-height: 1.35; }
+  .right { position: relative; width: 390px; height: 390px; flex: none; display: grid; place-items: center; }
+  .right::before {
+    content: ""; position: absolute; inset: 8%;
+    border-radius: 50%;
+    border: 1px solid rgba(224, 190, 74, .26);
+    background: radial-gradient(circle, rgba(224, 190, 74, .13), rgba(224, 190, 74, 0) 68%);
+  }
+  .hand { position: relative; width: 360px; height: 360px; color: #e0be4a; overflow: visible; filter: drop-shadow(0 0 30px rgba(224, 190, 74, .3)); }
 </style>
 </head>
 <body>
-  <svg class="mark" viewBox="0 0 120 120" aria-hidden="true">
-    <rect width="120" height="120" rx="28" fill="#0f4c4a" stroke="rgba(243,247,244,.28)" stroke-width="1.5"/>
-    <circle cx="60" cy="48" r="22" stroke="#c9a227" stroke-width="6.5" fill="none"/>
-    <path d="M60 56.5C60 56.5 49.5 50.2 49.5 44.3C49.5 41.1 52 38.8 55 38.8C57.1 38.8 58.9 40 60 41.7C61.1 40 62.9 38.8 65 38.8C68 38.8 70.5 41.1 70.5 44.3C70.5 50.2 60 56.5 60 56.5Z" fill="#c9a227"/>
-    <path d="M24 64C24 64 26 84 44 92L56 95C58 95.5 59.5 94 59.5 92V87C59.5 85.2 58.2 83.8 56.5 83.4L46.5 81C38.5 79 34 72.5 33 64C32.7 61.5 30.5 60 28 60.2C25.6 60.5 23.8 62.1 24 64Z" fill="#c9a227"/>
-    <path d="M96 64C96 64 94 84 76 92L64 95C62 95.5 60.5 94 60.5 92V87C60.5 85.2 61.8 83.8 63.5 83.4L73.5 81C81.5 79 86 72.5 87 64C87.3 61.5 89.5 60 92 60.2C94.4 60.5 96.2 62.1 96 64Z" fill="#c9a227"/>
-  </svg>
-  <span class="word">Alms</span>
+  <div class="wrap">
+    <div class="left">
+      <div class="lock">
+        <svg class="tile" viewBox="0 0 120 120" aria-hidden="true">
+          <rect width="120" height="120" rx="28" fill="#0f4c4a" stroke="rgba(243,247,244,.28)" stroke-width="1.5"/>
+          <circle cx="60" cy="48" r="22" stroke="#c9a227" stroke-width="6.5" fill="none"/>
+          <path d="M60 56.5C60 56.5 49.5 50.2 49.5 44.3C49.5 41.1 52 38.8 55 38.8C57.1 38.8 58.9 40 60 41.7C61.1 40 62.9 38.8 65 38.8C68 38.8 70.5 41.1 70.5 44.3C70.5 50.2 60 56.5 60 56.5Z" fill="#c9a227"/>
+          <path d="M24 64C24 64 26 84 44 92L56 95C58 95.5 59.5 94 59.5 92V87C59.5 85.2 58.2 83.8 56.5 83.4L46.5 81C38.5 79 34 72.5 33 64C32.7 61.5 30.5 60 28 60.2C25.6 60.5 23.8 62.1 24 64Z" fill="#c9a227"/>
+          <path d="M96 64C96 64 94 84 76 92L64 95C62 95.5 60.5 94 60.5 92V87C60.5 85.2 61.8 83.8 63.5 83.4L73.5 81C81.5 79 86 72.5 87 64C87.3 61.5 89.5 60 92 60.2C94.4 60.5 96.2 62.1 96 64Z" fill="#c9a227"/>
+        </svg>
+        <span class="word">Alms</span>
+      </div>
+      <h1>Donation requests,<br>kept in one place.</h1>
+      <p class="sub">From WhatsApp Status. Free on Android.</p>
+    </div>
+    <div class="right" aria-hidden="true">
+      <svg class="hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 12h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 14"/>
+        <path d="m7 18 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/>
+        <path d="m2 13 6 6"/>
+        <circle cx="16" cy="9" r="2.9"/>
+        <circle cx="6" cy="5" r="3"/>
+        <text x="6" y="6.25" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-size="3.4" font-weight="600" fill="currentColor" stroke="none">&#8358;</text>
+      </svg>
+    </div>
+  </div>
 </body>
 </html>

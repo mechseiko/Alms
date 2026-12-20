@@ -130,6 +130,26 @@ html[data-buttons="tonal"] .btn--secondary:hover {
   opacity: .6;
 }
 
+/* the hand: a gold line drawing of a palm receiving a Naira coin */
+.hero-donation { position: absolute; inset: 0; display: grid; place-items: center; color: #e0be4a; }
+.hero-donation__ring {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: min(64%, 430px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(224, 190, 74, .24);
+  background: radial-gradient(circle, rgba(224, 190, 74, .12), rgba(224, 190, 74, 0) 68%);
+}
+.hero-donation__hand {
+  position: relative;
+  width: min(58%, 360px);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 26px rgba(224, 190, 74, .28));
+}
+
 .status-strip {
   position: absolute; z-index: 4; top: 24px; left: 24px;
   display: flex; align-items: center; gap: 8px;
