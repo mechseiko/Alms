@@ -8,7 +8,7 @@
  * Nothing is sent unless verification is enabled and a key exists.
  */
 
-export const BUILT_IN_AI_KEY = (process.env.EXPO_PUBLIC_ALMS_AI_KEY ?? '').trim();
+export { BUILT_IN_AI_KEY } from './ai-key';
 
 export interface AiDonationVerdict {
   isDonation: boolean;
@@ -37,7 +37,11 @@ const MODEL_CANDIDATES = [
 ];
 
 // Groq is OpenAI-compatible and free-tier friendly; text only (no image input).
-const GROQ_MODELS = [
+// Model availability varies by account, so the list from /models is consulted
+// and these are only preferences.
+const GROQ_PREFERRED_MODELS = [
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
   'llama-3.3-70b-versatile',
   'llama-3.1-8b-instant',
 ];
@@ -202,8 +206,7 @@ async function requestGroq(
       signal: controller.signal,
       body: JSON.stringify({
         model,
-        temperature: 0,
-        max_tokens: 512,
+        max_tokens: 1024,
         messages: [
           { role: 'system', content: AI_PROMPT },
           {
@@ -264,6 +267,30 @@ async function requestGroq(
   }
 }
 
+async function fetchGroqModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { data?: { id?: string }[] };
+    return (data.data ?? [])
+      .map((model) => model?.id)
+      .filter((id): id is string => typeof id === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function chooseGroqModels(available: string[]): string[] {
+  const blocked = /(whisper|tts|guard|embed|moderation|rerank|safety|prompt)/i;
+  const usable = available.filter((id) => !blocked.test(id));
+  const preferred = GROQ_PREFERRED_MODELS.filter((id) => usable.includes(id));
+  const rest = usable.filter((id) => !preferred.includes(id));
+  // A short list keeps failures fast if every model is rejected.
+  return Array.from(new Set([...preferred, ...rest])).slice(0, 6);
+}
+
 export async function verifyDonationWithAi(
   input: AiVerifyInput
 ): Promise<AiVerifyOutcome> {
@@ -273,7 +300,14 @@ export async function verifyDonationWithAi(
   }
 
   const useGroq = apiKey.startsWith('gsk_');
-  const models = useGroq ? GROQ_MODELS : MODEL_CANDIDATES;
+  let models: string[];
+  if (useGroq) {
+    const available = await fetchGroqModels(apiKey);
+    const chosen = available.length > 0 ? chooseGroqModels(available) : [];
+    models = chosen.length > 0 ? chosen : GROQ_PREFERRED_MODELS;
+  } else {
+    models = MODEL_CANDIDATES;
+  }
   const request = useGroq ? requestGroq : requestWithModel;
 
   let lastError = 'AI verification failed.';
