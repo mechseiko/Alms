@@ -136,11 +136,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: node scripts/setup-release-signing.js
 
-      - name: Build release APK
+      - name: Build release APK and AAB
         working-directory: artifacts/alms/android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
 
       - name: Collect and verify APK
         run: |
@@ -154,24 +154,46 @@ jobs:
           ls -lh alms.apk
           "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --print-certs alms.apk
 
-      - name: Upload APK workflow artifact
+      - name: Collect and verify AAB
+        run: |
+          set -euo pipefail
+          AAB_PATH=$(find artifacts/alms/android/app/build/outputs/bundle/release -name '*.aab' | head -n 1)
+          if [ -z "$AAB_PATH" ]; then
+            echo "No release AAB found!"
+            exit 1
+          fi
+          cp "$AAB_PATH" alms.aab
+          ls -lh alms.aab
+          unzip -l alms.aab | grep -q 'BundleConfig.pb'
+          jarsigner -verify -verbose -certs alms.aab | grep -q 'jar verified'
+
+      - name: Upload Android workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: alms-android-apk
           path: alms.apk
 
-      - name: Publish APK to GitHub Releases
+      - name: Upload AAB workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alms-android-aab
+          path: alms.aab
+
+      - name: Publish APK and AAB to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Alms v1.0.${{ github.run_number }}
           body: |
-            Automated Android APK build for **Alms**.
+            Automated Android build for **Alms**.
 
-            **Install on Android:**
+            **Install on Android (sideload):**
             1. Download `alms.apk` below (permanent link: https://github.com/mechseiko/Alms/releases/latest/download/alms.apk).
             2. Allow "Install unknown apps" for your browser if prompted.
             3. Open the downloaded file and tap **Install**.
+
+            **Google Play upload:** use `alms.aab` from this release (package `app.alms.donations`).
           make_latest: true
           files: |
             alms.apk
+            alms.aab
