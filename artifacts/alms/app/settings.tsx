@@ -20,6 +20,8 @@ import { useAlms } from '@/context/AlmsContext';
 import { useColors } from '@/hooks/useColors';
 import { diagnoseOcr } from '@/services/scanner';
 import { BUILT_IN_AI_KEY } from '@/services/ai';
+import { isPlayStoreInstall } from '@/services/installSource';
+import { PLAY_STORE_URL } from '@/services/updates';
 import {
   cleanReleaseNotes,
   compareVersions,
@@ -109,13 +111,17 @@ export default function SettingsScreen() {
       }
 
       if (compareVersions(latest, installed) > 0) {
+        const fromPlay = await isPlayStoreInstall();
         setUpdateState({
           kind: 'available',
           currentVersion,
           latestVersion: latest.join('.'),
           releaseName: data.name ?? `v${latest.join('.')}`,
           notes: cleanReleaseNotes(data.body),
-          downloadUrl: apk?.browser_download_url ?? LATEST_APK_URL,
+          downloadUrl: fromPlay
+            ? PLAY_STORE_URL
+            : apk?.browser_download_url ?? LATEST_APK_URL,
+          storeMode: fromPlay,
         });
       } else {
         setUpdateState({ kind: 'latest', currentVersion });
@@ -208,8 +214,11 @@ export default function SettingsScreen() {
 
   const handleShare = async () => {
     try {
+      const link = (await isPlayStoreInstall())
+        ? PLAY_STORE_URL
+        : LATEST_APK_URL;
       await Share.share({
-        message: `Alms — finds donation requests in your WhatsApp Statuses and keeps the account details ready to copy.\n${LATEST_APK_URL}`,
+        message: `Alms — finds donation requests in your WhatsApp Statuses and keeps the account details ready to copy.\n${link}`,
       });
     } catch {
       // dismissed
@@ -615,18 +624,27 @@ export default function SettingsScreen() {
             AI verification
           </Text>
           <Switch
-            value={builtInAi ? true : settings.aiEnabled}
-            disabled={builtInAi}
-            onValueChange={(val) => void updateSettings({ aiEnabled: val })}
+            value={builtInAi ? !settings.aiDisabled : settings.aiEnabled}
+            onValueChange={(val) =>
+              void updateSettings(
+                builtInAi ? { aiDisabled: !val } : { aiEnabled: val }
+              )
+            }
             trackColor={{ false: colors.border, true: colors.primary }}
             thumbColor="#FFFFFF"
           />
         </View>
         <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
           {builtInAi
-            ? 'AI verification is included in this build. Status images and OCR text may be sent to the AI provider to confirm donations.'
+            ? 'AI verification is included in this build. Turn it off to keep everything on-device. When on, status images and OCR text may be sent to the AI provider to confirm donations and fill the card details.'
             : 'Optional. Sends status images and their OCR text to Gemini or Groq to confirm they are real donation requests and to correct account details. Needs internet and an API key.'}
         </Text>
+        {builtInAi && settings.aiDisabled ? (
+          <Text style={[styles.feedbackText, { color: colors.accentText }]}>
+            AI verification is off. Donations are checked on-device only and
+            marked Unverified.
+          </Text>
+        ) : null}
         {!builtInAi ? (
           <>
             <TextInput

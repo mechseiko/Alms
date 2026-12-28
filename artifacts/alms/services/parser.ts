@@ -201,18 +201,25 @@ function extractAccountName(lines: string[], accountNumber: string, bank: string
 }
 
 function extractAmountNeeded(text: string): string | null {
-  const patterns = [
-    /(?:target|goal|needs?|needed|required|remaining)\s*[:\-]?\s*(?:₦|NGN|N)?\s?\d[\d,.]*\s?(?:million|m|k|naira)?/i,
-    /(?:₦|NGN|N)\s?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?/i,
-    /(?:₦|NGN|N)\s?\d+(?:\.\d+)?\s?(?:million|m|k)\b/i,
-    /\b\d{1,3}(?:,\d{3})+\s?(?:naira|ngn)\b/i,
-    /(?:bill|cost|raise)\s*[:\-]?\s*(?:₦|NGN|N)?\s?\d[\d,.]*\s?(?:million|m|k|naira)?/i,
+  // Prefer the requested goal/target; never report the amount already raised.
+  const labelled = [
+    /(?:target|goal|amount\s+(?:needed|required)|needs?|needed|required)\s*[:\-]?\s*((?:₦|NGN|N)?\s?\d[\d,.]*(?:\s?(?:million|m|k|naira))?)/i,
+    /(?:remaining|balance|outstanding)\s*[:\-]?\s*((?:₦|NGN|N)?\s?\d[\d,.]*(?:\s?(?:million|m|k|naira))?)/i,
   ];
-  for (const regex of patterns) {
+  for (const regex of labelled) {
     const match = text.match(regex);
-    if (match && match[0]) {
-      return cleanLine(match[0]);
+    if (match && match[1]) {
+      return cleanLine(match[1]);
     }
+  }
+
+  const generic = /(?:₦|NGN|\bN)\s?\d[\d,.]*(?:\s?(?:million|m|k|naira))?|\b\d{1,3}(?:,\d{3})+\s?(?:naira|ngn)\b/gi;
+  for (const match of text.matchAll(generic)) {
+    const line = lineAround(text, match.index ?? 0);
+    if (/\b(?:raised|collected|donated|received|so\s+far|already|total\s+raised)\b/i.test(line)) {
+      continue;
+    }
+    return cleanLine(match[0]);
   }
   return null;
 }

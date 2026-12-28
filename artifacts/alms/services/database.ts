@@ -32,6 +32,7 @@ interface DonationRow {
   saved: number;
   note: string;
   poster_phone: string;
+  ai_verified: number;
 }
 
 function mapRow(row: DonationRow): DonationRecord {
@@ -52,6 +53,7 @@ function mapRow(row: DonationRow): DonationRecord {
     saved: Boolean(row.saved),
     note: row.note ?? '',
     poster_phone: row.poster_phone ?? '',
+    ai_verified: Boolean(row.ai_verified),
   };
 }
 
@@ -60,7 +62,12 @@ async function readWebDonations(): Promise<DonationRecord[]> {
     const raw = await AsyncStorage.getItem(WEB_DONATIONS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as DonationRecord[];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.map((item) => ({
+          ...item,
+          ai_verified: Boolean(item.ai_verified),
+        }))
+      : [];
   } catch {
     return [];
   }
@@ -94,8 +101,8 @@ export async function insertDonation(record: DonationRecord): Promise<void> {
     `INSERT OR REPLACE INTO donations (
       id, file_key, file_path, thumbnail_path, type, ocr_text,
       account_number, bank, account_name, cause, amount_needed,
-      seen_at, status, saved, note, poster_phone
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      seen_at, status, saved, note, poster_phone, ai_verified
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     record.id,
     record.file_key,
     record.file_path,
@@ -111,7 +118,8 @@ export async function insertDonation(record: DonationRecord): Promise<void> {
     record.status,
     record.saved ? 1 : 0,
     record.note,
-    record.poster_phone
+    record.poster_phone,
+    record.ai_verified ? 1 : 0
   );
 }
 

@@ -5,6 +5,8 @@ export const RELEASES_API =
   'https://api.github.com/repos/mechseiko/Alms/releases/latest';
 export const LATEST_APK_URL =
   'https://github.com/mechseiko/Alms/releases/latest/download/alms.apk';
+export const PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=app.alms.donations';
 
 export interface LatestRelease {
   tag: string;

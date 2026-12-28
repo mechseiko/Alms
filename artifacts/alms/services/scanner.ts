@@ -19,7 +19,7 @@ import {
   NIGERIAN_BANKS,
   parseDonationText,
 } from '@/services/parser';
-import { verifyDonationWithAi } from '@/services/ai';
+import { simplifyAiError, verifyDonationWithAi } from '@/services/ai';
 
 const WHATSAPP_STATUSES_SUBPATH =
   'Android/media/com.whatsapp/WhatsApp/Media/.Statuses';
@@ -508,6 +508,7 @@ export async function scanGrantedDirectory(
       const localParsed = parseDonationText(ocrText);
       let parsed = localParsed;
       let rejectedByAi = false;
+      let aiVerified = false;
 
       // AI verification: only candidates worth checking are sent, so ordinary
       // statuses do not cost an API call. The model gets the image too, so it
@@ -559,12 +560,12 @@ export async function scanGrantedDirectory(
                     outcome.verdict.cause ||
                     localParsed?.cause ||
                     'Donation request from WhatsApp Status',
-                  amount_needed:
-                    outcome.verdict.amountNeeded ||
-                    localParsed?.amount_needed ||
-                    null,
+                  // The AI is authoritative for the amount once it has verified
+                  // the flyer; never fall back to a local "raised" figure.
+                  amount_needed: outcome.verdict.amountNeeded || null,
                   matchedKeywords: localParsed?.matchedKeywords ?? [],
                 };
+                aiVerified = true;
                 aiVerifiedCount += 1;
               } else if (!parsed) {
                 rejectedByAi = true;
@@ -609,6 +610,7 @@ export async function scanGrantedDirectory(
         saved: false,
         note: '',
         poster_phone: '',
+        ai_verified: aiVerified,
       };
 
       await insertDonation(record);
@@ -659,7 +661,7 @@ export async function scanGrantedDirectory(
       ? ` AI rejected ${aiRejectedCount} non-donation ${aiRejectedCount === 1 ? 'match' : 'matches'}.`
       : '') +
     (aiErrorMessages.length > 0
-      ? ` AI unavailable: ${aiErrorMessages[0].slice(0, 100)}.`
+      ? ` AI check skipped: ${simplifyAiError(aiErrorMessages[0])}.`
       : '');
 
   return {

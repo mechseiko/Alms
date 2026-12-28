@@ -66,6 +66,14 @@ Rules:
   masterclasses, registration fees, products and services are NOT donations,
   even when they show a bank account to pay.
 - If the OCR misread digits, use the image to read the account number correctly.
+- amountNeeded must be the appeal's TARGET or the amount still needed
+  (e.g. "Target N350M", "Needed N100,000", "Remaining N289M").
+- NEVER use the amount already raised, collected, donated or received
+  ("Raised N61M", "So far...", "Total raised..."). If both appear, use the
+  target/goal. If only a raised total is shown, return "" for amountNeeded.
+- cause is a short plain description of the cause or project (about 10 words),
+  not an address or phone number. accountName is the beneficiary name only if
+  the flyer states it.
 - Return only JSON with these keys:
   {"isDonation": boolean, "accountNumber": string, "bank": string,
    "accountName": string, "cause": string, "amountNeeded": string}
@@ -102,6 +110,50 @@ function normalizeVerdict(raw: Record<string, unknown>): AiDonationVerdict {
     cause: asString(raw.cause),
     amountNeeded: asString(raw.amountNeeded),
   };
+}
+
+function httpAiError(status: number): string {
+  if (status === 401 || status === 403) return 'AI key rejected';
+  if (status === 404) return 'AI model unavailable';
+  if (status === 429) return 'AI quota reached, try again later';
+  if (status >= 500) return 'AI service temporarily unavailable';
+  return 'AI request failed';
+}
+
+function networkAiError(error: unknown): string {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return 'request timed out';
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    /network request failed|failed to fetch|unknownhost|unable to resolve|no address|socket|offline|connect/i.test(
+      message
+    )
+  ) {
+    return 'no internet connection';
+  }
+  if (/timeout|timed out/i.test(message)) return 'request timed out';
+  return 'AI service unavailable';
+}
+
+/** Turns any AI failure into one short sentence fragment for the UI. */
+export function simplifyAiError(message: string): string {
+  if (!message) return 'AI check unavailable';
+  const lower = message.toLowerCase();
+  if (
+    /network request failed|failed to fetch|unknownhost|unable to resolve|no address|socket|offline|no internet/.test(
+      lower
+    )
+  ) {
+    return 'no internet connection';
+  }
+  if (/timeout|timed out|abort/.test(lower)) return 'request timed out';
+  if (/401|403|invalid api key|key rejected|api key/.test(lower)) {
+    return 'AI key rejected';
+  }
+  if (/429|rate limit|quota/.test(lower)) return 'AI quota reached, try again later';
+  if (/404|model/.test(lower)) return 'AI model unavailable';
+  return 'AI check unavailable';
 }
 
 async function requestWithModel(
@@ -146,9 +198,10 @@ async function requestWithModel(
 
     if (!res.ok) {
       const notFound = res.status === 404 || /not found|not supported/i.test(bodyText);
+      console.warn(`[alms-ai] HTTP ${res.status}: ${bodyText.slice(0, 200)}`);
       return {
         ok: false,
-        error: `AI request failed (${res.status}): ${bodyText.slice(0, 160)}`,
+        error: httpAiError(res.status),
         tryNextModel: notFound,
       };
     }
@@ -172,14 +225,9 @@ async function requestWithModel(
 
     return { ok: true, verdict: normalizeVerdict(json) };
   } catch (error) {
-    const aborted = error instanceof Error && error.name === 'AbortError';
     return {
       ok: false,
-      error: aborted
-        ? 'AI request timed out.'
-        : error instanceof Error
-          ? error.message
-          : String(error),
+      error: networkAiError(error),
       tryNextModel: false,
     };
   } finally {
@@ -226,9 +274,10 @@ async function requestGroq(
         /model.*(does not exist|not found|decommissioned)|not supported/i.test(
           bodyText
         );
+      console.warn(`[alms-ai] HTTP ${res.status}: ${bodyText.slice(0, 200)}`);
       return {
         ok: false,
-        error: `AI request failed (${res.status}): ${bodyText.slice(0, 160)}`,
+        error: httpAiError(res.status),
         tryNextModel: notFound,
       };
     }
@@ -252,14 +301,9 @@ async function requestGroq(
 
     return { ok: true, verdict: normalizeVerdict(json) };
   } catch (error) {
-    const aborted = error instanceof Error && error.name === 'AbortError';
     return {
       ok: false,
-      error: aborted
-        ? 'AI request timed out.'
-        : error instanceof Error
-          ? error.message
-          : String(error),
+      error: networkAiError(error),
       tryNextModel: false,
     };
   } finally {
@@ -267,18 +311,22 @@ async function requestGroq(
   }
 }
 
-async function fetchGroqModels(apiKey: string): Promise<string[]> {
+async function fetchGroqModels(
+  apiKey: string
+): Promise<{ models: string[]; error?: string }> {
   try {
     const res = await fetch('https://api.groq.com/openai/v1/models', {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { models: [], error: httpAiError(res.status) };
     const data = (await res.json()) as { data?: { id?: string }[] };
-    return (data.data ?? [])
-      .map((model) => model?.id)
-      .filter((id): id is string => typeof id === 'string');
-  } catch {
-    return [];
+    return {
+      models: (data.data ?? [])
+        .map((model) => model?.id)
+        .filter((id): id is string => typeof id === 'string'),
+    };
+  } catch (error) {
+    return { models: [], error: networkAiError(error) };
   }
 }
 
@@ -302,8 +350,16 @@ export async function verifyDonationWithAi(
   const useGroq = apiKey.startsWith('gsk_');
   let models: string[];
   if (useGroq) {
-    const available = await fetchGroqModels(apiKey);
-    const chosen = available.length > 0 ? chooseGroqModels(available) : [];
+    const listing = await fetchGroqModels(apiKey);
+    if (
+      listing.error &&
+      (listing.error === 'no internet connection' ||
+        listing.error === 'AI key rejected')
+    ) {
+      return { ok: false, error: listing.error };
+    }
+    const chosen =
+      listing.models.length > 0 ? chooseGroqModels(listing.models) : [];
     models = chosen.length > 0 ? chosen : GROQ_PREFERRED_MODELS;
   } else {
     models = MODEL_CANDIDATES;

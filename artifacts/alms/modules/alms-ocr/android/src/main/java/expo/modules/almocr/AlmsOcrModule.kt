@@ -56,6 +56,25 @@ class AlmsOcrModule : Module() {
         )
       }
     }
+
+    AsyncFunction("getInstallSource") {
+      val context = appContext.reactContext
+      if (context == null) {
+        ""
+      } else {
+        try {
+          val pm = context.packageManager
+          val pkg = context.packageName
+          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            pm.getInstallSourceInfo(pkg).installingPackageName ?: ""
+          } else {
+            pm.getInstallerPackageName(pkg) ?: ""
+          }
+        } catch (error: Throwable) {
+          ""
+        }
+      }
+    }
   }
 
   private fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {

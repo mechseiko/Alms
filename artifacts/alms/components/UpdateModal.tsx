@@ -22,6 +22,8 @@ export type UpdateModalState =
       releaseName: string;
       notes: string;
       downloadUrl: string;
+      /** True when the app was installed from Google Play; update via Play. */
+      storeMode?: boolean;
     }
   | { kind: 'latest'; currentVersion: string }
   | { kind: 'error'; message: string };
@@ -135,7 +137,11 @@ export function UpdateModal({ visible, state, onClose }: UpdateModalProps) {
           {state.kind === 'available' ? (
             <>
               <View style={[styles.iconCircle, { backgroundColor: colors.accentSoft }]}>
-                <Feather name="download-cloud" size={26} color={colors.accentText} />
+                <Feather
+                  name={state.storeMode ? 'shopping-bag' : 'download-cloud'}
+                  size={26}
+                  color={colors.accentText}
+                />
               </View>
               <Text style={[styles.title, { color: colors.foreground }]}>
                 Update available
@@ -166,15 +172,21 @@ export function UpdateModal({ visible, state, onClose }: UpdateModalProps) {
                   },
                 ]}
               >
-                <Feather name="download" size={17} color={colors.primaryForeground} />
+                <Feather
+                  name={state.storeMode ? 'external-link' : 'download'}
+                  size={17}
+                  color={colors.primaryForeground}
+                />
                 <Text
                   style={[styles.primaryBtnText, { color: colors.primaryForeground }]}
                 >
-                  Update now
+                  {state.storeMode ? 'Open Google Play' : 'Update now'}
                 </Text>
               </Pressable>
               <Text style={[styles.caption, { color: colors.mutedForeground }]}>
-                Opens the APK download. When it finishes, open the file and tap Install.
+                {state.storeMode
+                  ? 'Opens Google Play to install the update.'
+                  : 'Opens the APK download. When it finishes, open the file and tap Install.'}
               </Text>
               <Pressable onPress={onClose} style={styles.ghostBtn}>
                 <Text style={[styles.ghostBtnText, { color: colors.mutedForeground }]}>
@@ -193,7 +205,7 @@ export function UpdateModal({ visible, state, onClose }: UpdateModalProps) {
                 You are up to date
               </Text>
               <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                v{state.currentVersion} is the newest build on GitHub.
+                v{state.currentVersion} is the newest build available.
               </Text>
               <Pressable
                 onPress={onClose}

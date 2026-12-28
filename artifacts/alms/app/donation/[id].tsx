@@ -176,12 +176,26 @@ export default function DonationDetailScreen() {
       {/* Badges & 5+ warning */}
       <View style={styles.badgesRow}>
         <View
-          style={[styles.badge, { backgroundColor: colors.badgeUnverifiedBg }]}
+          style={[
+            styles.badge,
+            {
+              backgroundColor: primary.ai_verified
+                ? colors.primary
+                : colors.badgeUnverifiedBg,
+            },
+          ]}
         >
           <Text
-            style={[styles.badgeText, { color: colors.badgeUnverifiedText }]}
+            style={[
+              styles.badgeText,
+              {
+                color: primary.ai_verified
+                  ? colors.primaryForeground
+                  : colors.badgeUnverifiedText,
+              },
+            ]}
           >
-            Unverified
+            {primary.ai_verified ? 'Verified' : 'Unverified'}
           </Text>
         </View>
         {group.seenCount > 1 ? (

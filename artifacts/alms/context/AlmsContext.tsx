@@ -144,8 +144,9 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const aiKey =
           currentSettings.aiApiKey.trim() || BUILT_IN_AI_KEY;
-        const aiEnabled =
-          currentSettings.aiEnabled || Boolean(BUILT_IN_AI_KEY);
+        const aiEnabled = currentSettings.aiDisabled
+          ? false
+          : currentSettings.aiEnabled || Boolean(BUILT_IN_AI_KEY);
         const aiOptions =
           aiEnabled && aiKey ? { apiKey: aiKey } : undefined;
         const result = await scanGrantedDirectory(
@@ -391,6 +392,7 @@ export function AlmsProvider({ children }: { children: React.ReactNode }) {
         saved: false,
         note: '',
         poster_phone: '',
+        ai_verified: false,
       };
       await insertDonation(record);
       await refreshFromDb();

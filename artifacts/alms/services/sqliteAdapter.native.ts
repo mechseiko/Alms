@@ -26,7 +26,8 @@ export async function openAlmsSQLiteDb(): Promise<SQLiteDbLike | null> {
             status TEXT NOT NULL DEFAULT 'new',
             saved INTEGER NOT NULL DEFAULT 0,
             note TEXT NOT NULL DEFAULT '',
-            poster_phone TEXT NOT NULL DEFAULT ''
+            poster_phone TEXT NOT NULL DEFAULT '',
+            ai_verified INTEGER NOT NULL DEFAULT 0
           );
           CREATE INDEX IF NOT EXISTS idx_donations_account ON donations (account_number);
           CREATE INDEX IF NOT EXISTS idx_donations_seen_at ON donations (seen_at DESC);
@@ -39,6 +40,15 @@ export async function openAlmsSQLiteDb(): Promise<SQLiteDbLike | null> {
             value TEXT NOT NULL
           );
         `);
+        // Existing installs predate the AI verified column. SQLite throws if it
+        // is already there, which is fine.
+        try {
+          await db.execAsync(
+            'ALTER TABLE donations ADD COLUMN ai_verified INTEGER NOT NULL DEFAULT 0;'
+          );
+        } catch {
+          // column already exists
+        }
         return db;
       } catch {
         return null;

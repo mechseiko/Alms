@@ -20,6 +20,8 @@ export interface DonationRecord {
   saved: boolean;
   note: string;
   poster_phone: string;
+  /** True when the AI verification layer confirmed this donation. */
+  ai_verified: boolean;
 }
 
 export interface DonationGroup {
@@ -50,9 +52,11 @@ export interface AppSettings {
   autoDeleteUnsaved: boolean;
   onboardingCompleted: boolean;
   lastScannedAt: number | null;
-  /** Optional Gemini verification over the on-device OCR results. */
+  /** Optional Gemini/Groq verification over the on-device OCR results. */
   aiEnabled: boolean;
   aiApiKey: string;
+  /** Set when the user explicitly turns off the key included in the build. */
+  aiDisabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -65,4 +69,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastScannedAt: null,
   aiEnabled: false,
   aiApiKey: '',
+  aiDisabled: false,
 };

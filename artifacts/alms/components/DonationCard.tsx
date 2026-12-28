@@ -66,16 +66,24 @@ export function DonationCard({
           <View
             style={[
               styles.badge,
-              { backgroundColor: colors.badgeUnverifiedBg },
+              {
+                backgroundColor: primary.ai_verified
+                  ? colors.primary
+                  : colors.badgeUnverifiedBg,
+              },
             ]}
           >
             <Text
               style={[
                 styles.badgeText,
-                { color: colors.badgeUnverifiedText },
+                {
+                  color: primary.ai_verified
+                    ? colors.primaryForeground
+                    : colors.badgeUnverifiedText,
+                },
               ]}
             >
-              Unverified
+              {primary.ai_verified ? 'Verified' : 'Unverified'}
             </Text>
           </View>
 
